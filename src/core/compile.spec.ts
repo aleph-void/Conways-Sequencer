@@ -410,3 +410,71 @@ describe('MIDI clock', () => {
     expect(compileSong(song(), { syncClock: true })).toEqual(compileSong(song(), { syncClock: true }))
   })
 })
+
+describe('measure trigger', () => {
+  const NOTE = 50
+  const trigger = (events: readonly MidiEvent[]) => events.filter((e) => e.note === NOTE)
+  const onTimes = (events: readonly MidiEvent[]) => trigger(events).filter((e) => e.kind === 'on').map((e) => e.time)
+
+  function withTrigger(sections: Song['sections']): Song {
+    const s = song({ sections })
+    s.settings.measureTriggerNote = NOTE
+    return s
+  }
+
+  it('is left out unless a note is set', () => {
+    const s = song()
+    const plain = compileSong(s).events
+    s.settings.measureTriggerNote = NOTE
+    const events = compileSong(s).events
+    expect(trigger(plain)).toEqual([])
+    expect(events.filter((e) => e.note !== NOTE)).toEqual(plain)
+  })
+
+  it('pulses once at the start of every bar, as wide as a clock pulse', () => {
+    // 4/4 at 120 BPM: a bar is 2 s, a x16 clock pulse is high for 15.625 ms.
+    const s = withTrigger([createSection({ id: 's1', tempo: 120, bars: 3 })])
+    s.settings.midiChannel = 2
+    s.settings.velocity = 90
+    const events = trigger(compileSong(s).events)
+    expect(events.map((e) => e.kind)).toEqual(['on', 'off', 'on', 'off', 'on', 'off'])
+    expect(events[0]!.data).toEqual([0x91, NOTE, 90])
+    expect(events[1]!.data).toEqual([0x81, NOTE, 0])
+    expect(events.map((e) => e.time)).toEqual([0, 0.015625, 2, 2.015625, 4, 4.015625])
+  })
+
+  it('follows time signature and tempo changes from section to section', () => {
+    const s = withTrigger([
+      createSection({ id: 'a', tempo: 120, bars: 2 }), // 4/4: 2 s bars
+      createSection({ id: 'b', bars: 2, timeSignature: { beats: 3, unit: 4 } }), // 3/4: 1.5 s bars
+      createSection({ id: 'c', bars: 2, timeSignature: { beats: 7, unit: 8 } }), // 7/8: 1.75 s bars
+      createSection({ id: 'd', tempo: 60, bars: 2, timeSignature: { beats: 5, unit: 4 } }), // 5/4 at 60: 5 s bars
+    ])
+    const times = onTimes(compileSong(s).events)
+    const expected = [0, 2, 4, 5.5, 7, 8.75, 10.5, 15.5]
+    expect(times).toHaveLength(expected.length)
+    times.forEach((t, i) => expect(t).toBeCloseTo(expected[i]!))
+  })
+
+  it('ignores the subdivision, swing, mute and solo', () => {
+    const s = withTrigger([
+      createSection({ id: 's1', tempo: 120, bars: 2, subdivision: 3, swing: 70, timeSignature: { beats: 3, unit: 4 } }),
+    ])
+    s.channels[0]!.muted = true
+    s.channels[1]!.solo = true
+    expect(onTimes(compileSong(s).events)).toEqual([0, 1.5])
+  })
+
+  it('is cut to a loop window like everything else, landing on the window\'s bar lines', () => {
+    const s = withTrigger([
+      createSection({ id: 'a', tempo: 120, bars: 2 }),
+      createSection({ id: 'b', bars: 2, timeSignature: { beats: 3, unit: 4 } }),
+    ])
+    // Bars 2 and 3 of the song: the last 4/4 bar and the first 3/4 bar.
+    const cut = windowEvents(compileSong(s).events, 2, 5.5)
+    const times = onTimes(cut)
+    expect(times).toHaveLength(2)
+    expect(times[0]).toBeCloseTo(0)
+    expect(times[1]).toBeCloseTo(2)
+  })
+})

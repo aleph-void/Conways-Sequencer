@@ -29,6 +29,13 @@ backend, and songs autosave to local storage.
 - **x16 clock.** MIDI note 98 is pulsed 16 times per beat (note-on then note-off,
   50 % duty cycle) for as long as the song is playing, following each section's
   tempo and time signature, so one module output can clock other gear.
+- **Measure trigger (optional).** Set a measure trigger note in the module
+  settings and that note is pulsed at the start of every bar while the song
+  plays, so one module output can reset or advance other gear on the bar line.
+  Bars follow each section's time signature, so the trigger stays on bar one
+  through signature (and tempo) changes. It is off by default; leave the field
+  empty for none. The note can be any of the module's outputs (an unused one,
+  ideally: output N is note `baseNote + N - 1`).
 - **Play gate.** A MIDI note is held on for as long as the song is playing and
   released when it pauses or stops, so one module output can act as a run/stop
   gate. It defaults to note 99, the module's 64th output (its 64 outputs follow
@@ -324,6 +331,7 @@ import and out-of-range values are clamped; see `src/core/serialization.ts`.
   "name": "Untitled",
   "settings": {
     "midiChannel": 1, "baseNote": 36, "velocity": 100, "playGateNote": 99, "loop": true,
+    "measureTriggerNote": null,  // or a MIDI note (0–127) pulsed at the start of every bar
     "loopRange": { "start": 4, "end": 8 }  // bars 5–8 of the whole song (0-based, end exclusive); null = whole song
   },
   "channels": [{ "id": "ch_1", "name": "Kick", "output": 0, "muted": false, "solo": false }],

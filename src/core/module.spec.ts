@@ -200,3 +200,32 @@ describe('highNotes', () => {
     expect(notes.has(99)).toBe(true)
   })
 })
+
+describe('measure trigger on the module', () => {
+  it('is not on the panel unless set, then sits on the output its note lands on', () => {
+    const song = createSong()
+    expect(moduleLayout(song).outputs.flatMap((o) => o.sources).some((s) => s.role === 'measure')).toBe(false)
+    song.settings.measureTriggerNote = 96 // output 61
+    expect(moduleLayout(song).outputs[60]!.sources).toEqual([{ role: 'measure', name: 'Measure trigger', note: 96 }])
+    song.settings.measureTriggerNote = 10
+    expect(moduleLayout(song).offPanel).toEqual([{ role: 'measure', name: 'Measure trigger', note: 10 }])
+  })
+
+  it('is high for a clock pulse at the start of every bar, whatever the time signature', () => {
+    const song = createSong()
+    song.settings.measureTriggerNote = 96
+    // 4/4 at 120 BPM (2 s bars) for 4 bars, then 3/4 (1.5 s bars).
+    song.sections.push({ ...song.sections[0]!, id: 'b', tempo: null, bars: 2, timeSignature: { beats: 3, unit: 4 }, steps: {} })
+    const timeline = buildTimeline(song)
+    const high = (at: number) => highNotes(song, timeline, at, true).has(96)
+    expect(high(0)).toBe(true)
+    expect(high(0.015)).toBe(true)
+    expect(high(0.016)).toBe(false)
+    expect(high(0.5)).toBe(false) // a beat, not a bar
+    expect(high(2.001)).toBe(true)
+    expect(high(8.001)).toBe(true) // first 3/4 bar
+    expect(high(9.501)).toBe(true) // second 3/4 bar, 1.5 s on
+    expect(high(10.001)).toBe(false) // where a 4/4 bar line would have been
+    expect(highNotes(song, timeline, 0, false).has(96)).toBe(false)
+  })
+})

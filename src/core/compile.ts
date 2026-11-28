@@ -60,6 +60,10 @@ export const MIN_GAP_SECONDS = 0.002
  * solo never touch it, and neither does swing: like a DAW's MIDI clock it stays straight, so
  * gear following it keeps time while the gates shuffle around it.
  *
+ * With a measure trigger set (`settings.measureTriggerNote`), that note is pulsed at the start
+ * of every bar as well (see `pushMeasureTrigger`). Bars are those of each section, so the
+ * trigger follows time signature changes; like the clock it ignores mute, solo and swing.
+ *
  * With `syncClock`, MIDI clock ticks for the sync output are compiled in as well (see
  * `pushSyncClock`), so they share the scheduler's timeline with the gates and stay locked to
  * them through tempo changes and loops.
@@ -69,12 +73,13 @@ export const MIN_GAP_SECONDS = 0.002
 export function compileSong(song: Song, options: CompileOptions = {}): CompiledSong {
   const timeline = buildTimeline(song)
   const events: MidiEvent[] = []
-  const { midiChannel, baseNote, velocity } = song.settings
+  const { midiChannel, baseNote, velocity, measureTriggerNote } = song.settings
 
   for (const timing of timeline) {
     const section = song.sections[timing.index]
     if (!section) continue
     pushClock(events, timing, section, midiChannel, velocity)
+    if (measureTriggerNote !== null) pushMeasureTrigger(events, timing, section, midiChannel, velocity, measureTriggerNote)
     if (options.syncClock) pushSyncClock(events, timing)
     for (const channel of song.channels) {
       if (isChannelSilenced(channel, song.channels)) continue
@@ -173,6 +178,35 @@ function pushClock(events: MidiEvent[], timing: SectionTiming, section: Section,
     events.push({ time: start, kind: 'on', note: CLOCK_NOTE, data: on })
     events.push({ time: start + width, kind: 'off', note: CLOCK_NOTE, data: off })
   }
+}
+
+/**
+ * Emit the measure trigger for one section: one pulse on `note` at the start of each of its
+ * bars. A bar is as long as the section's time signature makes it, so the trigger keeps landing
+ * on bar one through a change of signature (and of tempo). The pulse is as wide as one of the
+ * x16 clock's (see `clockPulseWidth`), and bar starts are never swung, so neither is it.
+ */
+function pushMeasureTrigger(
+  events: MidiEvent[],
+  timing: SectionTiming,
+  section: Section,
+  midiChannel: number,
+  velocity: number,
+  note: number,
+) {
+  const width = clockPulseWidth(clockPeriod(timing, section))
+  const on = noteOn(midiChannel, note, velocity)
+  const off = noteOff(midiChannel, note)
+  for (let bar = 0; bar < section.bars; bar++) {
+    const start = timing.startTime + bar * barSeconds(timing)
+    events.push({ time: start, kind: 'on', note, data: on })
+    events.push({ time: start + width, kind: 'off', note, data: off })
+  }
+}
+
+/** Seconds one bar of a section lasts. */
+export function barSeconds(timing: Pick<SectionTiming, 'stepDuration' | 'stepsPerBar'>): number {
+  return timing.stepsPerBar * timing.stepDuration
 }
 
 /**

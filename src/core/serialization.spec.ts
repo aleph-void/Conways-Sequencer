@@ -45,9 +45,23 @@ describe('normalizeSong', () => {
       baseNote: 36,
       velocity: 100,
       playGateNote: 99,
+      measureTriggerNote: null,
       loop: true,
       loopRange: null,
     })
+  })
+
+  it('keeps an optional measure trigger note, clamped, and reads anything else as none', () => {
+    const load = (measureTriggerNote: unknown) =>
+      normalizeSong({ channels: [], sections: [], settings: { measureTriggerNote } }).settings.measureTriggerNote
+    expect(load(50)).toBe(50)
+    expect(load(50.4)).toBe(50)
+    expect(load(500)).toBe(127)
+    expect(load(-3)).toBe(0)
+    expect(load(null)).toBeNull()
+    expect(load(undefined)).toBeNull()
+    expect(load('50')).toBeNull()
+    expect(load(NaN)).toBeNull()
   })
 
   it('keeps loop points inside the song and drops broken ones', () => {

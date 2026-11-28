@@ -158,8 +158,8 @@ export const useMidiStore = defineStore('midi', () => {
   }
 
   /** Note-off for every possible output on the module, then All Notes Off. */
-  function panic(midiChannel: number, baseNote: number, playGateNote?: number) {
-    for (const msg of allOutputsOff(midiChannel, baseNote, playGateNote)) send(msg)
+  function panic(midiChannel: number, baseNote: number, playGateNote?: number, measureTriggerNote?: number | null) {
+    for (const msg of allOutputsOff(midiChannel, baseNote, playGateNote, measureTriggerNote)) send(msg)
   }
 
   /** Test hook / teardown: forget the access object. */
