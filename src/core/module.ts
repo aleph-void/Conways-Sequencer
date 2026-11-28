@@ -9,7 +9,7 @@
  * Both are pure, so the view is just a rendering of their results.
  */
 import { CLOCK_NOTE } from './midi'
-import { MIN_GAP_SECONDS, clockPeriod, clockPulseWidth } from './compile'
+import { MIN_GAP_SECONDS, barSeconds, clockPeriod, clockPulseWidth } from './compile'
 import { cellDivision, isChannelSilenced, isStepOn, type Song } from './song'
 import { locate, stepOffsetSeconds, type SectionTiming } from './timing'
 
@@ -18,7 +18,7 @@ export const MODULE_OUTPUTS = 64
 export const MODULE_COLUMNS = 8
 export const MODULE_ROWS = MODULE_OUTPUTS / MODULE_COLUMNS
 
-export type OutputRole = 'channel' | 'clock' | 'play'
+export type OutputRole = 'channel' | 'clock' | 'play' | 'measure'
 
 /** Something in the song that drives a note: a channel, the x16 clock or the play gate. */
 export interface OutputSource {
@@ -54,7 +54,7 @@ export function outputForNote(note: number, baseNote: number): number | null {
 
 /** Map every channel, the clock and the play gate onto the module's 64 outputs. */
 export function moduleLayout(song: Song): ModuleLayout {
-  const { baseNote, playGateNote } = song.settings
+  const { baseNote, playGateNote, measureTriggerNote } = song.settings
   const sources: OutputSource[] = song.channels.map((channel, channelIndex) => ({
     role: 'channel',
     name: channel.name,
@@ -64,6 +64,7 @@ export function moduleLayout(song: Song): ModuleLayout {
   }))
   sources.push({ role: 'clock', name: 'x16 clock', note: CLOCK_NOTE })
   sources.push({ role: 'play', name: 'Play gate', note: playGateNote })
+  if (measureTriggerNote !== null) sources.push({ role: 'measure', name: 'Measure trigger', note: measureTriggerNote })
 
   const outputs: ModuleOutput[] = Array.from({ length: MODULE_OUTPUTS }, (_, index) => ({
     index,
@@ -94,7 +95,7 @@ export function highNotes(
 ): Set<number> {
   const notes = new Set<number>()
   if (!playing) return notes
-  const { baseNote, playGateNote } = song.settings
+  const { baseNote, playGateNote, measureTriggerNote } = song.settings
   notes.add(playGateNote)
 
   const pos = locate(timeline, positionSeconds)
@@ -105,6 +106,10 @@ export function highNotes(
   const period = clockPeriod(timing, section)
   const phase = (positionSeconds - timing.startTime) % period
   if (phase < clockPulseWidth(period)) notes.add(CLOCK_NOTE)
+  // The measure trigger pulses once at the start of each bar, as wide as a clock pulse.
+  if (measureTriggerNote !== null && (positionSeconds - timing.startTime) % barSeconds(timing) < clockPulseWidth(period)) {
+    notes.add(measureTriggerNote)
+  }
 
   const EPS = 1e-9
   const step = pos.stepInSection

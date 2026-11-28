@@ -91,8 +91,16 @@ export function noteName(note: number): string {
   return `${NOTE_NAMES[n % 12]}${octave}`
 }
 
-/** Every note-off the module could possibly need (outputs, the clock and the play gate), used for "panic" / stop. */
-export function allOutputsOff(channel: number, baseNote: number, playGateNote = DEFAULT_PLAY_GATE_NOTE): number[][] {
+/**
+ * Every note-off the module could possibly need (outputs, the clock, the play gate and the
+ * measure trigger when there is one), used for "panic" / stop.
+ */
+export function allOutputsOff(
+  channel: number,
+  baseNote: number,
+  playGateNote = DEFAULT_PLAY_GATE_NOTE,
+  measureTriggerNote: number | null = null,
+): number[][] {
   const messages: number[][] = []
   for (let output = 0; output < MAX_CHANNELS; output++) {
     const note = baseNote + output
@@ -100,6 +108,7 @@ export function allOutputsOff(channel: number, baseNote: number, playGateNote = 
   }
   messages.push(noteOff(channel, CLOCK_NOTE))
   messages.push(noteOff(channel, playGateNote))
+  if (measureTriggerNote !== null) messages.push(noteOff(channel, measureTriggerNote))
   messages.push(allNotesOff(channel))
   return messages
 }

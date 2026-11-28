@@ -32,6 +32,7 @@ function classes(output: ModuleOutput) {
     channel: role?.role === 'channel',
     clock: role?.role === 'clock',
     play: role?.role === 'play',
+    measure: role?.role === 'measure',
     shared: output.sources.length > 1,
     invalid: output.note < 0 || output.note > 127,
   }
@@ -91,6 +92,9 @@ function title(output: ModuleOutput) {
       <li><span class="key channel" aria-hidden="true" /> channel (its track's colour)</li>
       <li><span class="key play" aria-hidden="true" /> play gate (note {{ song.song.settings.playGateNote }})</li>
       <li><span class="key clock" aria-hidden="true" /> x16 clock (note 98)</li>
+      <li v-if="song.song.settings.measureTriggerNote !== null">
+        <span class="key measure" aria-hidden="true" /> measure trigger (note {{ song.song.settings.measureTriggerNote }})
+      </li>
     </ul>
     <p class="muted note">
       Output 1 = {{ noteName(song.song.settings.baseNote) }} ({{ song.song.settings.baseNote }}). Lit outputs are high
@@ -208,6 +212,10 @@ function title(output: ModuleOutput) {
   --led: var(--warn);
 }
 
+.output.measure {
+  --led: var(--danger);
+}
+
 /* Assigned but low: a ring in the source's colour, so the mapping shows while editing. */
 .output.assigned {
   border-color: var(--led);
@@ -244,7 +252,7 @@ function title(output: ModuleOutput) {
   box-shadow: 0 0 6px #fff;
 }
 
-/* Two sources on one output (the clock or play gate colliding with a channel). */
+/* Two sources on one output (the clock, play gate or measure trigger colliding with a channel). */
 .output.shared {
   outline: 1px dashed var(--warn);
   outline-offset: 1px;
@@ -299,6 +307,11 @@ function title(output: ModuleOutput) {
 
 .key.clock {
   color: var(--warn);
+  background: currentColor;
+}
+
+.key.measure {
+  color: var(--danger);
   background: currentColor;
 }
 

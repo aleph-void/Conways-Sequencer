@@ -251,8 +251,8 @@ export const useTransportStore = defineStore('transport', () => {
     stop()
     // Stopping already told the sync output while playing; stopped, Esc still halts gear that runs on.
     if (!wasPlaying) midi.sendSync([STOP], now())
-    const { midiChannel, baseNote, playGateNote } = songStore.song.settings
-    midi.panic(midiChannel, baseNote, playGateNote)
+    const { midiChannel, baseNote, playGateNote, measureTriggerNote } = songStore.song.settings
+    midi.panic(midiChannel, baseNote, playGateNote, measureTriggerNote)
   }
 
   // Live-edit: recompile while playing so grid edits are heard on the next pass.

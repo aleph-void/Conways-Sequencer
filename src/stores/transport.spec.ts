@@ -341,6 +341,21 @@ describe('useTransportStore', () => {
     expect(flood[64]).toEqual([0xb0, 123, 0])
   })
 
+  it('sends the measure trigger at each bar while playing and releases it on panic', async () => {
+    const song = useSongStore()
+    const transport = useTransportStore()
+    song.updateSettings({ measureTriggerNote: 20 })
+    transport.play()
+    await vi.advanceTimersByTimeAsync(4500)
+    // 4/4 at 120 BPM: bars start every 2 s.
+    const ons = out.sent.filter((s) => s[0][0] === 0x90 && s[0][1] === 20).map((s) => s[1])
+    expect(ons.length).toBeGreaterThanOrEqual(3)
+    expect(ons[1]! - ons[0]!).toBeCloseTo(2000)
+    expect(ons[2]! - ons[1]!).toBeCloseTo(2000)
+    transport.panic()
+    expect(out.sent.at(-2)![0]).toEqual([0x80, 20, 0])
+  })
+
   it('reacts to loop setting changes while playing', async () => {
     const song = useSongStore()
     const transport = useTransportStore()

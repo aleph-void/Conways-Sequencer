@@ -108,6 +108,11 @@ export interface SongSettings {
   velocity: number
   /** MIDI note held on while the song is playing (0..127). */
   playGateNote: number
+  /**
+   * Measure trigger: a MIDI note (0..127) pulsed at the start of every bar while the song
+   * plays, following each section's time signature, or `null` (the default) for none.
+   */
+  measureTriggerNote: number | null
   /** Whether playback repeats (the loop range when one is set, otherwise the whole song). */
   loop: boolean
   /** Loop points, or null to play the whole song. */
@@ -136,6 +141,7 @@ export function defaultSettings(): SongSettings {
     baseNote: DEFAULT_BASE_NOTE,
     velocity: 100,
     playGateNote: DEFAULT_PLAY_GATE_NOTE,
+    measureTriggerNote: null,
     loop: true,
     loopRange: null,
   }

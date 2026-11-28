@@ -86,6 +86,14 @@ describe('allOutputsOff', () => {
     expect(msgs[63]).toEqual([0x80, 100, 0])
   })
 
+  it('releases the measure trigger too when there is one', () => {
+    expect(allOutputsOff(1, 36, 99, null)).toHaveLength(65)
+    const msgs = allOutputsOff(1, 36, 99, 20)
+    expect(msgs).toHaveLength(66)
+    expect(msgs[64]).toEqual([0x80, 20, 0])
+    expect(msgs[65]).toEqual([0xb0, 123, 0])
+  })
+
   it('skips notes above 127', () => {
     const msgs = allOutputsOff(1, 100)
     expect(msgs).toHaveLength(28 + 1 + 1 + 1)
