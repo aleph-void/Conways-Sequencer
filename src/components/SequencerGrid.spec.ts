@@ -203,6 +203,56 @@ describe('SequencerGrid', () => {
     expect(again.text()).toContain('Add a channel')
   })
 
+  describe('full screen', () => {
+    it('hides the control where the browser has no Fullscreen API', () => {
+      const wrapper = mount(SequencerGrid)
+      expect(wrapper.find('[data-testid="grid-fullscreen"]').exists()).toBe(false)
+    })
+
+    it('shows the editor panel full screen, with a play button, and leaves again', async () => {
+      const transport = useTransportStore()
+      const setElement = (el: Element | null) => {
+        Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: el })
+        document.dispatchEvent(new Event('fullscreenchange'))
+      }
+      document.documentElement.requestFullscreen = vi.fn(async () => {})
+      const exit = vi.fn(async () => setElement(null))
+      document.exitFullscreen = exit
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+      const panel = wrapper.get('[data-testid="grid-panel"]').element as HTMLElement
+      const request = vi.fn(async () => setElement(panel))
+      panel.requestFullscreen = request
+      const button = wrapper.get('[data-testid="grid-fullscreen"]')
+      expect(button.text()).toContain('Full screen')
+      expect(wrapper.find('[data-testid="grid-play"]').exists()).toBe(false)
+
+      // The whole page being full screen is not the editor being full screen.
+      setElement(document.documentElement)
+      await nextTick()
+      expect(button.attributes('aria-pressed')).toBe('false')
+      setElement(null)
+
+      await button.trigger('click')
+      await flushPromises()
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(button.attributes('aria-pressed')).toBe('true')
+      expect(button.text()).toContain('Exit full screen')
+
+      const resume = vi.spyOn(transport, 'resume').mockImplementation(() => {})
+      await wrapper.get('[data-testid="grid-play"]').trigger('click')
+      expect(resume).toHaveBeenCalledTimes(1)
+
+      await button.trigger('click')
+      await flushPromises()
+      expect(exit).toHaveBeenCalledTimes(1)
+      expect(button.attributes('aria-pressed')).toBe('false')
+      wrapper.unmount()
+      delete (document.documentElement as Partial<HTMLElement>).requestFullscreen
+      delete (document as Partial<Document>).exitFullscreen
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null })
+    })
+  })
+
   describe('filling a row', () => {
     const cell = (wrapper: ReturnType<typeof mount>, c: number, s: number, section = 0) =>
       wrapper.get(`[data-testid="cell-${c}-${section}-${s}"]`)
@@ -231,6 +281,37 @@ describe('SequencerGrid', () => {
       await pointer(cell(wrapper, 0, 14), 'pointerdown', { button: 0, buttons: 1, altKey: true })
       expect(section.steps[id]).toEqual([0, 2, 3, 4, 5, 6, 9, 10, 11, 12, 14])
       expect(Object.keys(section.steps)).toEqual([id])
+      wrapper.unmount()
+    })
+
+    it('clears the run back with Ctrl+click and forward with Alt+click on a cell that is on', async () => {
+      const store = useSongStore()
+      store.addSection({ bars: 1 })
+      const id = store.song.channels[0]!.id
+      const [first, second] = store.song.sections
+      const last = store.timeline[0]!.stepCount - 1
+      for (const step of [1, 3, 4, 5, 6, 7, 9]) store.setStep(first!.id, id, step, true)
+      store.setDivision(first!.id, id, 4, 3)
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+
+      // From the middle of the run back to the empty cell before it; the rest of the run stays.
+      await pointer(cell(wrapper, 0, 5), 'pointerdown', { button: 0, buttons: 1, ctrlKey: true })
+      expect(first!.steps[id]).toEqual([1, 6, 7, 9])
+      expect(first!.divisions[id]?.[4]).toBeUndefined()
+      window.dispatchEvent(new Event('pointerup'))
+      await pointer(cell(wrapper, 0, 6), 'pointerdown', { button: 0, buttons: 1, altKey: true })
+      expect(first!.steps[id]).toEqual([1, 9])
+      window.dispatchEvent(new Event('pointerup'))
+
+      // A run that crosses a section boundary is cleared across it; the last gate removes the row.
+      store.setStep(first!.id, id, 1, false)
+      store.setStep(first!.id, id, 9, false)
+      store.setStep(first!.id, id, last, true)
+      store.setStep(second!.id, id, 0, true)
+      store.setStep(second!.id, id, 1, true)
+      await cell(wrapper, 0, 1, 1).trigger('keydown.enter', { ctrlKey: true })
+      expect(first!.steps[id]).toBeUndefined()
+      expect(second!.steps[id]).toBeUndefined()
       wrapper.unmount()
     })
 
@@ -780,6 +861,36 @@ describe('SequencerGrid', () => {
       await bar(wrapper, 1).trigger('click')
       expect(store.song.settings.loopRange).toEqual({ start: 1, end: 2 })
       await bar(wrapper, 1).trigger('click')
+      expect(store.song.settings.loopRange).toBeNull()
+      wrapper.unmount()
+    })
+
+    it('sweeps the loop back with Ctrl and forward with Alt', async () => {
+      const store = useSongStore()
+      store.addSection({ bars: 4 })
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+      const press = async (index: number, init: PointerEventInit) => {
+        await pointer(bar(wrapper, index), 'pointerdown', { button: 0, buttons: 1, ...init })
+        // The press is not the start of a drag.
+        await pointer(bar(wrapper, 7), 'pointerenter', { buttons: 1 })
+        window.dispatchEvent(new Event('pointerup'))
+      }
+      // With no loop (or none on that side) the bar alone is looped.
+      await press(2, { ctrlKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 2, end: 3 })
+      await press(1, { ctrlKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 1, end: 2 })
+      // From a bar outside the loop: stretch the loop on that side out to it.
+      await press(4, { ctrlKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 1, end: 5 })
+      await press(0, { altKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 0, end: 5 })
+      // From a bar inside it: drop the looped bars from that bar to the loop's edge.
+      await press(1, { ctrlKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 2, end: 5 })
+      await press(4, { altKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 2, end: 4 })
+      await bar(wrapper, 3).trigger('keydown.enter', { metaKey: true })
       expect(store.song.settings.loopRange).toBeNull()
       wrapper.unmount()
     })

@@ -43,7 +43,7 @@ import {
   type Song,
   type SongSettings,
 } from '../core/song'
-import { buildTimeline, loopRangeSeconds, resolveSwings, resolveTempos, totalDuration, totalSteps } from '../core/timing'
+import { buildTimeline, loopRangeSeconds, resolveSwings, resolveTempos, totalDuration, totalSteps, type SectionTiming } from '../core/timing'
 
 /** Delay between the last edit and the autosave write. */
 export const AUTOSAVE_DEBOUNCE_MS = 250
@@ -255,33 +255,52 @@ export const useSongStore = defineStore('song', () => {
   }
 
   /**
-   * Fill a channel's row from the step at `globalStep` (on the whole-song step axis) to the
-   * nearest gate before it (`direction` -1) or after it (1), across sections, so the two
-   * become one run. With no gate on that side only the step itself is turned on.
+   * Sweep a channel's row from the step at `globalStep` (on the whole-song step axis) towards
+   * the start of the song (`direction` -1) or its end (1), across sections. From an empty
+   * step it fills up to the nearest gate on that side, so the two become one run (with no
+   * gate there only the step itself is turned on). From a step that is on it clears the run
+   * of gates from that step up to the next empty step on that side.
    */
-  function fillToNeighbor(channelId: string, globalStep: number, direction: -1 | 1) {
+  function sweepRow(channelId: string, globalStep: number, direction: -1 | 1) {
     if (!channelById(channelId)) return
     const sections = timeline.value
     const at = sections.findIndex((t) => globalStep >= t.startStep && globalStep < t.startStep + t.stepCount)
     if (at < 0) return
-    let neighbor: number | null = null
-    for (let i = at; i >= 0 && i < sections.length && neighbor === null; i += direction) {
-      const timing = sections[i]!
-      const gates = (song.value.sections[timing.index]?.steps[channelId] ?? [])
-        .map((step) => timing.startStep + step)
-        .filter((step) => (direction < 0 ? step < globalStep : step > globalStep))
-      if (gates.length) neighbor = direction < 0 ? Math.max(...gates) : Math.min(...gates)
+    const gatesIn = (timing: SectionTiming) => song.value.sections[timing.index]?.steps[channelId] ?? []
+    const clearing = gatesIn(sections[at]!).includes(globalStep - sections[at]!.startStep)
+
+    // The far end of the sweep: the last gate of the run when clearing, the nearest gate when filling.
+    let far = globalStep
+    if (clearing) {
+      const on = new Set<number>()
+      for (const timing of sections) for (const step of gatesIn(timing)) on.add(timing.startStep + step)
+      while (on.has(far + direction)) far += direction
+    } else {
+      for (let i = at; i >= 0 && i < sections.length && far === globalStep; i += direction) {
+        const timing = sections[i]!
+        const gates = gatesIn(timing)
+          .map((step) => timing.startStep + step)
+          .filter((step) => (direction < 0 ? step < globalStep : step > globalStep))
+        if (gates.length) far = direction < 0 ? Math.max(...gates) : Math.min(...gates)
+      }
     }
-    const from = Math.min(globalStep, neighbor ?? globalStep)
-    const to = Math.max(globalStep, neighbor ?? globalStep)
+
+    const from = Math.min(globalStep, far)
+    const to = Math.max(globalStep, far)
     for (const timing of sections) {
       const section = song.value.sections[timing.index]
       const first = Math.max(from, timing.startStep) - timing.startStep
       const last = Math.min(to, timing.startStep + timing.stepCount - 1) - timing.startStep
       if (!section || first > last) continue
       const steps = new Set(section.steps[channelId])
-      for (let step = first; step <= last; step++) steps.add(step)
-      section.steps[channelId] = [...steps].sort((a, b) => a - b)
+      for (let step = first; step <= last; step++) {
+        if (clearing) {
+          steps.delete(step)
+          section.divisions = withDivisionSet(section.divisions, channelId, step, MIN_DIVISION)
+        } else steps.add(step)
+      }
+      if (steps.size) section.steps[channelId] = [...steps].sort((a, b) => a - b)
+      else delete section.steps[channelId]
     }
     touch()
   }
@@ -423,6 +442,27 @@ export const useSongStore = defineStore('song', () => {
     const current: LoopRange | null = song.value.settings.loopRange
     if (!current) return setLoopBar(bar)
     setLoopRange(Math.min(current.start, bar), Math.max(current.end, bar + 1))
+  }
+
+  /**
+   * Sweep the loop points from `bar` towards the start of the song (`direction` -1) or its
+   * end (1), as `sweepRow` does for a row of gates. From a bar outside the loop it stretches
+   * the loop on that side out to the bar (with no loop on that side, the bar alone is
+   * looped). From a bar inside the loop it drops the looped bars from that bar up to the
+   * loop's edge on that side, which clears the points when none are left.
+   */
+  function sweepLoopRange(bar: number, direction: -1 | 1) {
+    const current = song.value.settings.loopRange
+    if (current && bar >= current.start && bar < current.end) {
+      if (direction < 0) setLoopRange(bar + 1, current.end)
+      else setLoopRange(current.start, bar)
+    } else if (current && direction < 0 && current.end <= bar) {
+      setLoopRange(current.start, bar + 1)
+    } else if (current && direction > 0 && current.start > bar) {
+      setLoopRange(bar, current.end)
+    } else {
+      setLoopBar(bar)
+    }
   }
 
   function clearLoopRange() {
@@ -656,7 +696,7 @@ export const useSongStore = defineStore('song', () => {
     updateSection,
     toggleStep,
     setStep,
-    fillToNeighbor,
+    sweepRow,
     setDivision,
     clearSection,
     clearChannel,
@@ -673,6 +713,7 @@ export const useSongStore = defineStore('song', () => {
     setLoopBar,
     extendLoopRange,
     toggleLoopBar,
+    sweepLoopRange,
     clearLoopRange,
     rename,
     loadSong,

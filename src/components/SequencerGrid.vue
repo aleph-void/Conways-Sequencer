@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } fro
 import { rangeContains } from '../core/clipboard'
 import { trackHue } from '../core/colors'
 import { MAX_CHANNELS, MAX_DIVISION, MIN_DIVISION, clamp, isChannelSilenced, type Section } from '../core/song'
+import { useFullscreen } from '../composables/useFullscreen'
 import { isTextField } from '../dom'
 import { useEditorStore } from '../stores/editor'
 import { useSongStore } from '../stores/song'
@@ -22,6 +23,14 @@ const editor = useEditorStore()
  */
 const orientation = computed(() => ui.trackOrientation)
 const vertical = computed(() => isVerticalOrientation(orientation.value))
+
+/**
+ * The editor on its own, full screen: the panel (head, tools and grid) takes the whole
+ * display. The toolbar is out of sight then, so the head grows a play/pause button; Space
+ * still plays and pauses, and Esc (the browser's own key) leaves full screen.
+ */
+const panel = ref<HTMLElement | null>(null)
+const fullscreen = useFullscreen(() => panel.value)
 
 /** Painting state: while the pointer is down we set every entered cell to `paintValue`. */
 const painting = ref(false)
@@ -126,6 +135,9 @@ function inLoop(globalBar: number): boolean {
  * other bars stretches the range between the press and the pointer. Shift extends the
  * existing range instead. A finger taps one bar (a drag has to scroll the grid). Pressing
  * the one bar that is looped clears the loop points (a drag from it still sets a range).
+ * Ctrl (or Cmd) and Alt sweep the loop back or forward from the bar, as they do a row of
+ * gates (see `fillDirection`): a bar outside the loop stretches the loop out to it, a bar
+ * inside drops the looped bars from it to the loop's edge.
  */
 const selecting = ref(false)
 let anchorBar = 0
@@ -134,6 +146,11 @@ function loopBegin(globalBar: number, event: PointerEvent) {
   lastPointerType = event.pointerType || 'mouse'
   if (lastPointerType === 'touch' || event.button !== 0) return
   event.preventDefault()
+  const sweep = event.shiftKey ? 0 : fillDirection(event)
+  if (sweep) {
+    store.sweepLoopRange(globalBar, sweep)
+    return
+  }
   selecting.value = true
   if (event.shiftKey) {
     store.extendLoopRange(globalBar)
@@ -156,8 +173,15 @@ function loopTap(globalBar: number) {
 }
 
 function loopKey(globalBar: number, event: KeyboardEvent) {
+  const sweep = fillDirection(event)
   if (event.shiftKey) store.extendLoopRange(globalBar)
+  else if (sweep) store.sweepLoopRange(globalBar, sweep)
   else store.toggleLoopBar(globalBar)
+}
+
+/** macOS sends a context menu for Ctrl+click, which sweeps the loop instead (see `loopBegin`). */
+function loopContextMenu(event: MouseEvent) {
+  if (event.ctrlKey && event.button === 0) event.preventDefault()
 }
 
 function loopLabel(sectionName: string, bar: number, globalBar: number): string {
@@ -301,8 +325,10 @@ function onKey(event: KeyboardEvent) {
 }
 
 /**
- * Ctrl (or Cmd) held on a cell fills its row back to the nearest gate before it, Alt
- * forward to the nearest gate after it; neither held, or both, is an ordinary press.
+ * Ctrl (or Cmd) held on a cell sweeps its row back towards the start of the song, Alt forward
+ * towards its end: an empty cell fills up to the nearest gate on that side, a cell that is
+ * on clears its run of gates up to the next empty cell (see `sweepRow` in the song store).
+ * Neither held, or both, is an ordinary press.
  */
 function fillDirection(event: MouseEvent | KeyboardEvent): -1 | 1 | 0 {
   const back = event.ctrlKey || event.metaKey
@@ -328,7 +354,7 @@ function begin(
   }
   const fill = fillDirection(event)
   if (fill) {
-    store.fillToNeighbor(channelId, globalStep, fill)
+    store.sweepRow(channelId, globalStep, fill)
     return
   }
   paintValue.value = !stepOn(sectionId, channelId, step)
@@ -365,7 +391,7 @@ function keyToggle(
 ) {
   const fill = fillDirection(event)
   if (event.shiftKey) editor.extendTo({ channel: channelIndex, step: globalStep })
-  else if (fill) store.fillToNeighbor(channelId, globalStep, fill)
+  else if (fill) store.sweepRow(channelId, globalStep, fill)
   else store.toggleStep(sectionId, channelId, step)
 }
 
@@ -435,7 +461,7 @@ function openMenu(
   event: MouseEvent,
 ) {
   event.preventDefault()
-  // macOS sends a context menu for Ctrl+click, which fills the row instead (see `begin`).
+  // macOS sends a context menu for Ctrl+click, which sweeps the row instead (see `begin`).
   if (event.ctrlKey && event.button === 0) return
   const cell = event.currentTarget as HTMLElement
   // The keyboard opens the menu with no pointer position: put it by the cell instead.
@@ -570,7 +596,7 @@ function cellClass(
 </script>
 
 <template>
-  <section class="panel grid-panel" aria-labelledby="grid-heading" data-testid="grid-panel">
+  <section ref="panel" class="panel grid-panel" aria-labelledby="grid-heading" data-testid="grid-panel">
     <div class="head">
       <h2 id="grid-heading">Gates</h2>
       <span class="muted count" data-testid="channel-count">
@@ -643,6 +669,27 @@ function cellClass(
       </button>
       <button class="primary" :disabled="!store.canAddChannel" data-testid="add-channel" @click="store.addChannel()">
         + Add channel
+      </button>
+      <button
+        v-if="fullscreen.active.value"
+        class="small"
+        :title="transport.playing ? 'Pause where the cursor is (Space)' : 'Play from the cursor (Space)'"
+        data-testid="grid-play"
+        @click="transport.playing ? transport.pause() : transport.resume()"
+      >
+        {{ transport.playing ? '⏸ Pause' : '▶ Play' }}
+      </button>
+      <button
+        v-if="fullscreen.supported"
+        class="small"
+        :class="{ active: fullscreen.active.value }"
+        :aria-pressed="fullscreen.active.value"
+        :title="fullscreen.active.value ? 'Exit full screen (Esc)' : 'Show the gate editor on its own, full screen'"
+        data-testid="grid-fullscreen"
+        @click="fullscreen.toggle()"
+      >
+        <span aria-hidden="true">{{ fullscreen.active.value ? '⤡' : '⤢' }}</span>
+        {{ fullscreen.active.value ? 'Exit full screen' : 'Full screen' }}
       </button>
     </div>
 
@@ -741,6 +788,7 @@ function cellClass(
               @pointerdown="loopBegin(bar.globalBar, $event)"
               @pointerenter="loopEnter(bar.globalBar, $event)"
               @click="loopTap(bar.globalBar)"
+              @contextmenu="loopContextMenu"
               @keydown.enter.prevent="loopKey(bar.globalBar, $event)"
               @keydown.space.prevent="loopKey(bar.globalBar, $event)"
             />
@@ -844,6 +892,23 @@ function cellClass(
   display: flex;
   flex-direction: column;
   padding-bottom: 12px;
+}
+
+/*
+ * Full screen the panel is the whole display. It scrolls itself for vertical tracks, whose
+ * box is as tall as the song and otherwise relies on the page to scroll (see `.scroller`).
+ */
+.grid-panel:fullscreen {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg);
+  overflow: auto;
+}
+
+.grid-panel:fullscreen::backdrop {
+  background: var(--bg);
 }
 
 .head {

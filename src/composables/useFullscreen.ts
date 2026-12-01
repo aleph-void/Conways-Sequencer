@@ -4,13 +4,18 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
  * Minimal wrapper around the Fullscreen API. `supported` is false where the
  * browser does not expose it (older Safari on iPhone, embedded webviews), so
  * the UI can hide the control instead of showing one that does nothing.
+ *
+ * `target` is the element shown full screen (the whole page by default) and `active` says
+ * whether that element is the one on show, so two controls with different targets (the
+ * page, the gate editor) each track their own state.
  */
 export function useFullscreen(target: () => Element | null = () => document.documentElement) {
   const supported = typeof document !== 'undefined' && typeof document.documentElement?.requestFullscreen === 'function'
   const active = ref(false)
 
   function sync() {
-    active.value = typeof document !== 'undefined' && document.fullscreenElement != null
+    const current = typeof document === 'undefined' ? null : document.fullscreenElement
+    active.value = current != null && current === target()
   }
 
   async function enter() {
@@ -33,7 +38,8 @@ export function useFullscreen(target: () => Element | null = () => document.docu
   }
 
   async function toggle() {
-    if (document.fullscreenElement) await exit()
+    const current = document.fullscreenElement
+    if (current && current === target()) await exit()
     else await enter()
   }
 

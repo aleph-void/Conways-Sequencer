@@ -62,7 +62,13 @@ backend, and songs autosave to local storage.
   toggles the focused cell for keyboard users. Ctrl+click (Cmd+click) a cell to
   fill its row back to the nearest gate before it, Alt+click to fill forward to
   the nearest gate after it (with Enter/Space for keyboard users); with no gate
-  on that side only the cell itself is turned on.
+  on that side only the cell itself is turned on. On a cell that is already on
+  the same keys clear instead: Ctrl+click clears the run of gates from that cell
+  back to the next empty cell, Alt+click clears it forward.
+- **Full-screen editor.** The Full screen button in the Gates panel's header
+  shows the gate editor on its own across the whole display, with a play/pause
+  button next to it (Space still plays and pauses). Esc or the button leaves
+  full screen. The toolbar's Full screen button shows the whole app instead.
 - **Divide a cell.** Right-click a cell (or press the Menu key or Shift+F10 on
   a focused one) and pick 1 to 8 from the menu: the step then fires that many
   evenly spaced gates back to back inside it, like a ratchet, instead of one
@@ -138,7 +144,11 @@ backend, and songs autosave to local storage.
   clicking a section header or a bar number in the grid (see above).
 - **Loop points.** The Loop strip under the bar numbers sets a range of bars to
   listen to on their own: click a bar to loop just that bar (click it again to clear the loop), drag
-  across bars for a range, Shift+click (or Shift+Enter) to extend it, ✕ to clear it. Playback
+  across bars for a range, Shift+click (or Shift+Enter) to extend it, ✕ to clear it. Ctrl+click
+  (Cmd+click) and Alt+click work as they do on a row of gates: on a bar outside
+  the loop they stretch the loop out to it (Ctrl from a loop before the bar,
+  Alt from one after it), and on a looped bar they drop the looped bars from
+  that bar back (Ctrl) or forward (Alt) to the loop's edge. Playback
   stays between the points, across sections and tempo changes, and the Loop
   box decides whether the range repeats or plays once and stops. Gates that
   cross a loop point are cut cleanly at it, and the points are saved with the
