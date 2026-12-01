@@ -59,7 +59,10 @@ backend, and songs autosave to local storage.
   straight time while the gates shuffle around it. Swing is saved with the
   song.
 - **Draw gates** by clicking or click-dragging across the grid; Enter/Space
-  toggles the focused cell for keyboard users.
+  toggles the focused cell for keyboard users. Ctrl+click (Cmd+click) a cell to
+  fill its row back to the nearest gate before it, Alt+click to fill forward to
+  the nearest gate after it (with Enter/Space for keyboard users); with no gate
+  on that side only the cell itself is turned on.
 - **Divide a cell.** Right-click a cell (or press the Menu key or Shift+F10 on
   a focused one) and pick 1 to 8 from the menu: the step then fires that many
   evenly spaced gates back to back inside it, like a ratchet, instead of one
@@ -134,8 +137,8 @@ backend, and songs autosave to local storage.
   panic. Space = play/pause, Esc = panic. The cursor can also be placed by
   clicking a section header or a bar number in the grid (see above).
 - **Loop points.** The Loop strip under the bar numbers sets a range of bars to
-  listen to on their own: click a bar to loop just that bar, drag across bars for
-  a range, Shift+click (or Shift+Enter) to extend it, ✕ to clear it. Playback
+  listen to on their own: click a bar to loop just that bar (click it again to clear the loop), drag
+  across bars for a range, Shift+click (or Shift+Enter) to extend it, ✕ to clear it. Playback
   stays between the points, across sections and tempo changes, and the Loop
   box decides whether the range repeats or plays once and stops. Gates that
   cross a loop point are cut cleanly at it, and the points are saved with the
