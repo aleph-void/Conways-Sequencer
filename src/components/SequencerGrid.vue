@@ -135,6 +135,9 @@ function inLoop(globalBar: number): boolean {
  * other bars stretches the range between the press and the pointer. Shift extends the
  * existing range instead. A finger taps one bar (a drag has to scroll the grid). Pressing
  * the one bar that is looped clears the loop points (a drag from it still sets a range).
+ * Ctrl (or Cmd) and Alt sweep the loop back or forward from the bar, as they do a row of
+ * gates (see `fillDirection`): a bar outside the loop stretches the loop out to it, a bar
+ * inside drops the looped bars from it to the loop's edge.
  */
 const selecting = ref(false)
 let anchorBar = 0
@@ -143,6 +146,11 @@ function loopBegin(globalBar: number, event: PointerEvent) {
   lastPointerType = event.pointerType || 'mouse'
   if (lastPointerType === 'touch' || event.button !== 0) return
   event.preventDefault()
+  const sweep = event.shiftKey ? 0 : fillDirection(event)
+  if (sweep) {
+    store.sweepLoopRange(globalBar, sweep)
+    return
+  }
   selecting.value = true
   if (event.shiftKey) {
     store.extendLoopRange(globalBar)
@@ -165,8 +173,15 @@ function loopTap(globalBar: number) {
 }
 
 function loopKey(globalBar: number, event: KeyboardEvent) {
+  const sweep = fillDirection(event)
   if (event.shiftKey) store.extendLoopRange(globalBar)
+  else if (sweep) store.sweepLoopRange(globalBar, sweep)
   else store.toggleLoopBar(globalBar)
+}
+
+/** macOS sends a context menu for Ctrl+click, which sweeps the loop instead (see `loopBegin`). */
+function loopContextMenu(event: MouseEvent) {
+  if (event.ctrlKey && event.button === 0) event.preventDefault()
 }
 
 function loopLabel(sectionName: string, bar: number, globalBar: number): string {
@@ -773,6 +788,7 @@ function cellClass(
               @pointerdown="loopBegin(bar.globalBar, $event)"
               @pointerenter="loopEnter(bar.globalBar, $event)"
               @click="loopTap(bar.globalBar)"
+              @contextmenu="loopContextMenu"
               @keydown.enter.prevent="loopKey(bar.globalBar, $event)"
               @keydown.space.prevent="loopKey(bar.globalBar, $event)"
             />

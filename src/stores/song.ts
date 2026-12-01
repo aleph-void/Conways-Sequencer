@@ -444,6 +444,27 @@ export const useSongStore = defineStore('song', () => {
     setLoopRange(Math.min(current.start, bar), Math.max(current.end, bar + 1))
   }
 
+  /**
+   * Sweep the loop points from `bar` towards the start of the song (`direction` -1) or its
+   * end (1), as `sweepRow` does for a row of gates. From a bar outside the loop it stretches
+   * the loop on that side out to the bar (with no loop on that side, the bar alone is
+   * looped). From a bar inside the loop it drops the looped bars from that bar up to the
+   * loop's edge on that side, which clears the points when none are left.
+   */
+  function sweepLoopRange(bar: number, direction: -1 | 1) {
+    const current = song.value.settings.loopRange
+    if (current && bar >= current.start && bar < current.end) {
+      if (direction < 0) setLoopRange(bar + 1, current.end)
+      else setLoopRange(current.start, bar)
+    } else if (current && direction < 0 && current.end <= bar) {
+      setLoopRange(current.start, bar + 1)
+    } else if (current && direction > 0 && current.start > bar) {
+      setLoopRange(bar, current.end)
+    } else {
+      setLoopBar(bar)
+    }
+  }
+
   function clearLoopRange() {
     if (!song.value.settings.loopRange) return
     song.value.settings.loopRange = null
@@ -692,6 +713,7 @@ export const useSongStore = defineStore('song', () => {
     setLoopBar,
     extendLoopRange,
     toggleLoopBar,
+    sweepLoopRange,
     clearLoopRange,
     rename,
     loadSong,

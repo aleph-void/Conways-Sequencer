@@ -865,6 +865,36 @@ describe('SequencerGrid', () => {
       wrapper.unmount()
     })
 
+    it('sweeps the loop back with Ctrl and forward with Alt', async () => {
+      const store = useSongStore()
+      store.addSection({ bars: 4 })
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+      const press = async (index: number, init: PointerEventInit) => {
+        await pointer(bar(wrapper, index), 'pointerdown', { button: 0, buttons: 1, ...init })
+        // The press is not the start of a drag.
+        await pointer(bar(wrapper, 7), 'pointerenter', { buttons: 1 })
+        window.dispatchEvent(new Event('pointerup'))
+      }
+      // With no loop (or none on that side) the bar alone is looped.
+      await press(2, { ctrlKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 2, end: 3 })
+      await press(1, { ctrlKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 1, end: 2 })
+      // From a bar outside the loop: stretch the loop on that side out to it.
+      await press(4, { ctrlKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 1, end: 5 })
+      await press(0, { altKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 0, end: 5 })
+      // From a bar inside it: drop the looped bars from that bar to the loop's edge.
+      await press(1, { ctrlKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 2, end: 5 })
+      await press(4, { altKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 2, end: 4 })
+      await bar(wrapper, 3).trigger('keydown.enter', { metaKey: true })
+      expect(store.song.settings.loopRange).toBeNull()
+      wrapper.unmount()
+    })
+
     it('loops and extends with the keyboard', async () => {
       const store = useSongStore()
       const wrapper = mount(SequencerGrid)
