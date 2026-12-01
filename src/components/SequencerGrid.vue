@@ -301,8 +301,10 @@ function onKey(event: KeyboardEvent) {
 }
 
 /**
- * Ctrl (or Cmd) held on a cell fills its row back to the nearest gate before it, Alt
- * forward to the nearest gate after it; neither held, or both, is an ordinary press.
+ * Ctrl (or Cmd) held on a cell sweeps its row back towards the start of the song, Alt forward
+ * towards its end: an empty cell fills up to the nearest gate on that side, a cell that is
+ * on clears its run of gates up to the next empty cell (see `sweepRow` in the song store).
+ * Neither held, or both, is an ordinary press.
  */
 function fillDirection(event: MouseEvent | KeyboardEvent): -1 | 1 | 0 {
   const back = event.ctrlKey || event.metaKey
@@ -328,7 +330,7 @@ function begin(
   }
   const fill = fillDirection(event)
   if (fill) {
-    store.fillToNeighbor(channelId, globalStep, fill)
+    store.sweepRow(channelId, globalStep, fill)
     return
   }
   paintValue.value = !stepOn(sectionId, channelId, step)
@@ -365,7 +367,7 @@ function keyToggle(
 ) {
   const fill = fillDirection(event)
   if (event.shiftKey) editor.extendTo({ channel: channelIndex, step: globalStep })
-  else if (fill) store.fillToNeighbor(channelId, globalStep, fill)
+  else if (fill) store.sweepRow(channelId, globalStep, fill)
   else store.toggleStep(sectionId, channelId, step)
 }
 
@@ -435,7 +437,7 @@ function openMenu(
   event: MouseEvent,
 ) {
   event.preventDefault()
-  // macOS sends a context menu for Ctrl+click, which fills the row instead (see `begin`).
+  // macOS sends a context menu for Ctrl+click, which sweeps the row instead (see `begin`).
   if (event.ctrlKey && event.button === 0) return
   const cell = event.currentTarget as HTMLElement
   // The keyboard opens the menu with no pointer position: put it by the cell instead.

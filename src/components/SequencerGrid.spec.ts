@@ -234,6 +234,37 @@ describe('SequencerGrid', () => {
       wrapper.unmount()
     })
 
+    it('clears the run back with Ctrl+click and forward with Alt+click on a cell that is on', async () => {
+      const store = useSongStore()
+      store.addSection({ bars: 1 })
+      const id = store.song.channels[0]!.id
+      const [first, second] = store.song.sections
+      const last = store.timeline[0]!.stepCount - 1
+      for (const step of [1, 3, 4, 5, 6, 7, 9]) store.setStep(first!.id, id, step, true)
+      store.setDivision(first!.id, id, 4, 3)
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+
+      // From the middle of the run back to the empty cell before it; the rest of the run stays.
+      await pointer(cell(wrapper, 0, 5), 'pointerdown', { button: 0, buttons: 1, ctrlKey: true })
+      expect(first!.steps[id]).toEqual([1, 6, 7, 9])
+      expect(first!.divisions[id]?.[4]).toBeUndefined()
+      window.dispatchEvent(new Event('pointerup'))
+      await pointer(cell(wrapper, 0, 6), 'pointerdown', { button: 0, buttons: 1, altKey: true })
+      expect(first!.steps[id]).toEqual([1, 9])
+      window.dispatchEvent(new Event('pointerup'))
+
+      // A run that crosses a section boundary is cleared across it; the last gate removes the row.
+      store.setStep(first!.id, id, 1, false)
+      store.setStep(first!.id, id, 9, false)
+      store.setStep(first!.id, id, last, true)
+      store.setStep(second!.id, id, 0, true)
+      store.setStep(second!.id, id, 1, true)
+      await cell(wrapper, 0, 1, 1).trigger('keydown.enter', { ctrlKey: true })
+      expect(first!.steps[id]).toBeUndefined()
+      expect(second!.steps[id]).toBeUndefined()
+      wrapper.unmount()
+    })
+
     it('fills across sections and from the keyboard, and Ctrl+click opens no menu', async () => {
       const store = useSongStore()
       store.addSection({ bars: 1 })

@@ -62,7 +62,9 @@ backend, and songs autosave to local storage.
   toggles the focused cell for keyboard users. Ctrl+click (Cmd+click) a cell to
   fill its row back to the nearest gate before it, Alt+click to fill forward to
   the nearest gate after it (with Enter/Space for keyboard users); with no gate
-  on that side only the cell itself is turned on.
+  on that side only the cell itself is turned on. On a cell that is already on
+  the same keys clear instead: Ctrl+click clears the run of gates from that cell
+  back to the next empty cell, Alt+click clears it forward.
 - **Divide a cell.** Right-click a cell (or press the Menu key or Shift+F10 on
   a focused one) and pick 1 to 8 from the menu: the step then fires that many
   evenly spaced gates back to back inside it, like a ratchet, instead of one
