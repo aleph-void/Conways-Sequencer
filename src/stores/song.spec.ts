@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { LEGACY_SONG_KEY, LIBRARY_KEY, readIndex, songKey } from '../core/library'
 import { MAX_CHANNELS, createSong } from '../core/song'
-import { AUTOSAVE_DEBOUNCE_MS, useSongStore } from './song'
+import { AUTOSAVE_DEBOUNCE_MS, UNDO_LIMIT, useSongStore } from './song'
 
 /** The open song's JSON as stored, or null. */
 function storedSong(store: ReturnType<typeof useSongStore>): string | null {
@@ -763,6 +763,106 @@ describe('useSongStore', () => {
       await vi.advanceTimersByTimeAsync(300)
       expect(store.saveState).toBe('saved')
       expect(storedSong(store)).toContain('"Fits now"')
+    })
+  })
+
+  describe('undo and redo', () => {
+    it('steps back and forward through edits, one per action', () => {
+      const store = useSongStore()
+      const section = store.song.sections[0]!
+      const id = store.song.channels[0]!.id
+      expect(store.canUndo).toBe(false)
+      store.setStep(section.id, id, 1, true)
+      store.setStep(section.id, id, 2, true)
+      store.updateSettings({ velocity: 64 })
+      expect(store.canUndo).toBe(true)
+
+      expect(store.undo()).toBe(true)
+      expect(store.song.settings.velocity).not.toBe(64)
+      expect(store.song.sections[0]!.steps[id]).toEqual([1, 2])
+      expect(store.undo()).toBe(true)
+      expect(store.song.sections[0]!.steps[id]).toEqual([1])
+      expect(store.canRedo).toBe(true)
+      expect(store.redo()).toBe(true)
+      expect(store.song.sections[0]!.steps[id]).toEqual([1, 2])
+      expect(store.undo()).toBe(true)
+      expect(store.undo()).toBe(true)
+      expect(store.song.sections[0]!.steps[id]).toBeUndefined()
+      expect(store.undo()).toBe(false)
+
+      // A new edit after undoing drops what could be redone.
+      store.setStep(store.song.sections[0]!.id, id, 5, true)
+      expect(store.canRedo).toBe(false)
+      expect(store.redo()).toBe(false)
+    })
+
+    it('undoes structure and settings, and bumps the revision so playback recompiles', () => {
+      const store = useSongStore()
+      const channels = store.song.channels.length
+      const sections = store.song.sections.length
+      store.addChannel()
+      store.addSection({ bars: 2 })
+      const revision = store.revision
+      store.undo()
+      expect(store.revision).toBeGreaterThan(revision)
+      expect(store.song.sections).toHaveLength(sections)
+      store.undo()
+      expect(store.song.channels).toHaveLength(channels)
+    })
+
+    it('records nothing for an edit that changes nothing, or for the loop points', () => {
+      const store = useSongStore()
+      const section = store.song.sections[0]!
+      const id = store.song.channels[0]!.id
+      store.setStep(section.id, id, 3, false)
+      store.setLoopBar(1)
+      store.extendLoopRange(2)
+      expect(store.canUndo).toBe(false)
+
+      // The loop points stay put across an undo, trimmed to the bars that are left.
+      store.addSection({ bars: 4 })
+      const bars = store.barTotal - 4
+      store.setLoopRange(bars - 1, bars + 2)
+      store.undo()
+      expect(store.song.settings.loopRange).toEqual({ start: bars - 1, end: bars })
+    })
+
+    it('makes a gesture one step, and a run of renames one step', () => {
+      const store = useSongStore()
+      const section = store.song.sections[0]!
+      const id = store.song.channels[0]!.id
+      store.beginEdit()
+      for (const step of [0, 1, 2, 3]) store.setStep(section.id, id, step, true)
+      store.endEdit()
+      // A gesture that changes nothing leaves no step.
+      store.beginEdit()
+      store.setStep(section.id, id, 9, false)
+      store.endEdit()
+      store.undo()
+      expect(store.song.sections[0]!.steps[id]).toBeUndefined()
+      expect(store.canUndo).toBe(false)
+
+      const name = store.song.name
+      store.rename('B')
+      store.rename('Ba')
+      store.rename('Bass')
+      store.undo()
+      expect(store.song.name).toBe(name)
+      expect(store.canUndo).toBe(false)
+    })
+
+    it('keeps at most UNDO_LIMIT steps and forgets them when another song opens', () => {
+      const store = useSongStore()
+      for (let i = 0; i < UNDO_LIMIT + 5; i++) store.updateSettings({ velocity: (i % 100) + 1 })
+      let steps = 0
+      while (store.undo()) steps++
+      expect(steps).toBe(UNDO_LIMIT)
+
+      store.updateSettings({ velocity: 3 })
+      expect(store.canUndo).toBe(true)
+      store.newSong()
+      expect(store.canUndo).toBe(false)
+      expect(store.canRedo).toBe(false)
     })
   })
 })

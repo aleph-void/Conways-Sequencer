@@ -103,6 +103,15 @@ backend, and songs autosave to local storage.
   inside, and keep the tempo and name of the section they came from. The pasted
   bars become the loop points so they show, and the clipboard survives switching
   songs.
+- **Undo and redo.** Ctrl/Cmd+Z undoes the last edit and Ctrl/Cmd+Shift+Z (or
+  Ctrl+Y) redoes it, as do the Undo and Redo buttons in the Gates panel's
+  header. Any change to the song counts: gates, divisions, blocks and bars,
+  channels, sections and settings. A paint drag across many cells is one step,
+  as is typing a new song name. The loop points are left out, so clicking
+  around the loop strip never buries an edit; they stay where they are when an
+  edit is undone. The history holds the last 200 edits of the open song and is
+  cleared when another song is opened. In a text field the keys are the
+  field's own.
 - **Place the cursor** by clicking a section header or a bar number: the cursor
   goes to the step under the pointer (Enter/Space on a focused header puts it at
   the header's start). While playing, playback jumps there and carries on; while

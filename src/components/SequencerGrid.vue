@@ -300,7 +300,8 @@ const pasteBarsTitle = computed(() => {
 
 /**
  * Keyboard shortcuts anywhere outside a text field: Ctrl/Cmd+C, X, V and Delete for the
- * block; the same with Shift for the selected bars.
+ * block; the same with Shift for the selected bars; Ctrl/Cmd+Z to undo, and Ctrl/Cmd+Shift+Z
+ * or Ctrl+Y to redo. (In a text field the keys are the field's own.)
  */
 function onKey(event: KeyboardEvent) {
   if (event.defaultPrevented || isTextField(event.target)) return
@@ -308,7 +309,11 @@ function onKey(event: KeyboardEvent) {
   const key = event.key.toLowerCase()
   const erase = !modifier && !event.altKey && (event.key === 'Delete' || event.key === 'Backspace')
   let handled = false
-  if (modifier && !event.shiftKey) {
+  if (modifier && key === 'z') {
+    handled = event.shiftKey ? store.redo() : store.undo()
+  } else if (modifier && !event.shiftKey && key === 'y') {
+    handled = store.redo()
+  } else if (modifier && !event.shiftKey) {
     if (key === 'c') handled = editor.copy()
     else if (key === 'x') handled = editor.cut()
     else if (key === 'v') handled = editor.paste() !== null
@@ -359,6 +364,8 @@ function begin(
   }
   paintValue.value = !stepOn(sectionId, channelId, step)
   painting.value = true
+  // The whole drag undoes as one step; `end` closes it.
+  store.beginEdit()
   store.setStep(sectionId, channelId, step, paintValue.value)
 }
 
@@ -396,6 +403,7 @@ function keyToggle(
 }
 
 function end() {
+  if (painting.value) store.endEdit()
   painting.value = false
   selecting.value = false
   selectingCells.value = false
@@ -667,6 +675,26 @@ function cellClass(
       >
         Insert bars at cursor
       </button>
+      <span class="history-tools">
+        <button
+          class="small"
+          :disabled="!store.canUndo"
+          title="Undo the last edit (Ctrl+Z)"
+          data-testid="undo"
+          @click="store.undo()"
+        >
+          ↶ Undo
+        </button>
+        <button
+          class="small"
+          :disabled="!store.canRedo"
+          title="Redo the edit last undone (Ctrl+Shift+Z or Ctrl+Y)"
+          data-testid="redo"
+          @click="store.redo()"
+        >
+          ↷ Redo
+        </button>
+      </span>
       <button class="primary" :disabled="!store.canAddChannel" data-testid="add-channel" @click="store.addChannel()">
         + Add channel
       </button>
@@ -922,6 +950,11 @@ function cellClass(
 
 .head h2 {
   margin: 0;
+}
+
+.history-tools {
+  display: inline-flex;
+  gap: 6px;
 }
 
 .count {
