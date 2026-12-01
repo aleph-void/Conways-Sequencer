@@ -179,7 +179,7 @@ function loopKey(globalBar: number, event: KeyboardEvent) {
   else store.toggleLoopBar(globalBar)
 }
 
-/** macOS sends a context menu for Ctrl+click, which sweeps the loop instead (see `loopBegin`). */
+/** macOS sends a context menu for Ctrl+click, which moves the loop instead (see `loopBegin`, `sectionClick`). */
 function loopContextMenu(event: MouseEvent) {
   if (event.ctrlKey && event.button === 0) event.preventDefault()
 }
@@ -221,6 +221,30 @@ function cellLabel(channelName: string, section: Section, channelId: string, ste
   const base = `${channelName}, ${section.name}, step ${step + 1}`
   const gates = cellGates(section.id, channelId, step)
   return gates > MIN_DIVISION ? `${base}, divided into ${gates}` : base
+}
+
+/**
+ * Ctrl (or Cmd) on a section header moves the loop's end to the end of the section, Alt
+ * moves its start to the start of the section; the other point stays, or, with no loop
+ * (or one on the wrong side), the loop covers the section. Returns whether it did so, so
+ * the plain click (placing the cursor) is skipped.
+ */
+function sectionLoopPoint(startBar: number, bars: number, event: MouseEvent | KeyboardEvent): boolean {
+  const back = event.ctrlKey || event.metaKey
+  if (back === event.altKey || event.shiftKey) return false
+  if (back) store.setLoopEnd(startBar + bars, startBar)
+  else store.setLoopStart(startBar, startBar + bars)
+  return true
+}
+
+function sectionClick(timing: { startBar: number; startStep: number; stepCount: number }, bars: number, event: MouseEvent) {
+  if (sectionLoopPoint(timing.startBar, bars, event)) return
+  seekFromHeader(timing.startStep, timing.stepCount, event)
+}
+
+function sectionKey(timing: { startBar: number; startStep: number }, bars: number, event: KeyboardEvent) {
+  if (sectionLoopPoint(timing.startBar, bars, event)) return
+  seekToHeader(timing.startStep)
 }
 
 /** Enter or Space on a header puts the cursor at its start. */
@@ -300,7 +324,8 @@ const pasteBarsTitle = computed(() => {
 
 /**
  * Keyboard shortcuts anywhere outside a text field: Ctrl/Cmd+C, X, V and Delete for the
- * block; the same with Shift for the selected bars.
+ * block; the same with Shift for the selected bars; Ctrl/Cmd+Z to undo, and Ctrl/Cmd+Shift+Z
+ * or Ctrl+Y to redo. (In a text field the keys are the field's own.)
  */
 function onKey(event: KeyboardEvent) {
   if (event.defaultPrevented || isTextField(event.target)) return
@@ -308,7 +333,11 @@ function onKey(event: KeyboardEvent) {
   const key = event.key.toLowerCase()
   const erase = !modifier && !event.altKey && (event.key === 'Delete' || event.key === 'Backspace')
   let handled = false
-  if (modifier && !event.shiftKey) {
+  if (modifier && key === 'z') {
+    handled = event.shiftKey ? store.redo() : store.undo()
+  } else if (modifier && !event.shiftKey && key === 'y') {
+    handled = store.redo()
+  } else if (modifier && !event.shiftKey) {
     if (key === 'c') handled = editor.copy()
     else if (key === 'x') handled = editor.cut()
     else if (key === 'v') handled = editor.paste() !== null
@@ -359,6 +388,8 @@ function begin(
   }
   paintValue.value = !stepOn(sectionId, channelId, step)
   painting.value = true
+  // The whole drag undoes as one step; `end` closes it.
+  store.beginEdit()
   store.setStep(sectionId, channelId, step, paintValue.value)
 }
 
@@ -396,6 +427,7 @@ function keyToggle(
 }
 
 function end() {
+  if (painting.value) store.endEdit()
   painting.value = false
   selecting.value = false
   selectingCells.value = false
@@ -667,6 +699,26 @@ function cellClass(
       >
         Insert bars at cursor
       </button>
+      <span class="history-tools">
+        <button
+          class="small"
+          :disabled="!store.canUndo"
+          title="Undo the last edit (Ctrl+Z)"
+          data-testid="undo"
+          @click="store.undo()"
+        >
+          ↶ Undo
+        </button>
+        <button
+          class="small"
+          :disabled="!store.canRedo"
+          title="Redo the edit last undone (Ctrl+Shift+Z or Ctrl+Y)"
+          data-testid="redo"
+          @click="store.redo()"
+        >
+          ↷ Redo
+        </button>
+      </span>
       <button class="primary" :disabled="!store.canAddChannel" data-testid="add-channel" @click="store.addChannel()">
         + Add channel
       </button>
@@ -712,14 +764,15 @@ function cellClass(
             :key="section.id"
             class="section-label"
             :style="{ '--span': timing.stepCount }"
-            :title="`${section.name}: ${timing.tempo} BPM, ${section.timeSignature.beats}/${section.timeSignature.unit}, ${section.bars} bars. Click to put the cursor there`"
+            :title="`${section.name}: ${timing.tempo} BPM, ${section.timeSignature.beats}/${section.timeSignature.unit}, ${section.bars} bars. Click to put the cursor there, Ctrl+click to end the loop at the end of this section, Alt+click to start it here`"
             role="button"
             tabindex="0"
             :aria-label="`Put the cursor in ${section.name}`"
             :data-testid="`grid-section-${timing.index}`"
-            @click="seekFromHeader(timing.startStep, timing.stepCount, $event)"
-            @keydown.enter.prevent="seekToHeader(timing.startStep)"
-            @keydown.space.prevent="seekToHeader(timing.startStep)"
+            @click="sectionClick(timing, section.bars, $event)"
+            @contextmenu="loopContextMenu"
+            @keydown.enter.prevent="sectionKey(timing, section.bars, $event)"
+            @keydown.space.prevent="sectionKey(timing, section.bars, $event)"
           >
             <span class="section-name">{{ section.name }}</span>
             <span class="section-meta mono">
@@ -922,6 +975,11 @@ function cellClass(
 
 .head h2 {
   margin: 0;
+}
+
+.history-tools {
+  display: inline-flex;
+  gap: 6px;
 }
 
 .count {

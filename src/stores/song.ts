@@ -45,6 +45,9 @@ import {
 } from '../core/song'
 import { buildTimeline, loopRangeSeconds, resolveSwings, resolveTempos, totalDuration, totalSteps, type SectionTiming } from '../core/timing'
 
+/** How many edits Undo can step back through. */
+export const UNDO_LIMIT = 200
+
 /** Delay between the last edit and the autosave write. */
 export const AUTOSAVE_DEBOUNCE_MS = 250
 
@@ -85,8 +88,115 @@ export const useSongStore = defineStore('song', () => {
   const loopSeconds = computed(() => loopRangeSeconds(timeline.value, song.value.settings.loopRange))
   const canAddChannel = computed(() => song.value.channels.length < MAX_CHANNELS)
 
-  function touch() {
+  function touch(kind?: string) {
     revision.value += 1
+    record(kind)
+  }
+
+  // ---- undo and redo --------------------------------------------------------
+  /**
+   * Undo history: snapshots of the song before each edit, newest last, and the ones undone
+   * since, for Redo. Every edit goes through `touch`, which records the song as it was before
+   * it (`committed`, the song as of the last recorded edit). An edit that changes nothing
+   * records nothing, and a run of edits of the same `kind` (the keystrokes of a rename) is
+   * one step. A gesture that edits many times (a paint drag across cells) is made one step by
+   * wrapping it in `beginEdit` / `endEdit`.
+   *
+   * The loop points are left out: they are the bar selection as much as a song setting, and
+   * stepping back through every click on the loop strip would bury the edits. They stay as
+   * they are across an undo, trimmed to the song's bars. The history belongs to the open song
+   * and is dropped when another song is opened; it is not saved.
+   */
+  const undoStack = ref<string[]>([])
+  const redoStack = ref<string[]>([])
+  const canUndo = computed(() => undoStack.value.length > 0)
+  const canRedo = computed(() => redoStack.value.length > 0)
+  let committed = ''
+  let lastKind: string | undefined
+  let editDepth = 0
+  let editOpened = false
+
+  function snapshot(): string {
+    return JSON.stringify({ ...song.value, settings: { ...song.value.settings, loopRange: null } })
+  }
+
+  function pushUndo(state: string) {
+    undoStack.value.push(state)
+    if (undoStack.value.length > UNDO_LIMIT) undoStack.value.shift()
+    redoStack.value = []
+  }
+
+  function record(kind?: string) {
+    if (editDepth > 0) {
+      // Inside a gesture: it is recorded as one step when it ends (see `endEdit`).
+      editOpened = true
+      return
+    }
+    const now = snapshot()
+    if (now === committed) return
+    if (!(kind !== undefined && kind === lastKind && canUndo.value)) pushUndo(committed)
+    else redoStack.value = []
+    committed = now
+    lastKind = kind
+  }
+
+  /** Start a gesture whose edits undo as one step (nested calls join the outer gesture). */
+  function beginEdit() {
+    editDepth += 1
+  }
+
+  /** End a gesture started with `beginEdit`; one that changed nothing leaves no step. */
+  function endEdit() {
+    if (editDepth === 0) return
+    editDepth -= 1
+    if (editDepth > 0 || !editOpened) return
+    editOpened = false
+    lastKind = undefined
+    const now = snapshot()
+    if (now === committed) return
+    pushUndo(committed)
+    committed = now
+  }
+
+  /** Forget the history: the song as it is now is where Undo stops. */
+  function resetHistory() {
+    undoStack.value = []
+    redoStack.value = []
+    editDepth = 0
+    editOpened = false
+    lastKind = undefined
+    committed = snapshot()
+  }
+
+  /** Put the song back to `state`, keeping the loop points (trimmed to its bars). */
+  function restore(state: string) {
+    const loopRange = song.value.settings.loopRange
+    const next = JSON.parse(state) as Song
+    next.settings.loopRange = normalizeLoopRange(loopRange, totalBars(next.sections))
+    song.value = next
+    committed = state
+    lastKind = undefined
+    revision.value += 1
+  }
+
+  /** Step back one edit. Returns whether there was one to undo. */
+  function undo(): boolean {
+    endEdit()
+    const previous = undoStack.value.pop()
+    if (previous === undefined) return false
+    redoStack.value.push(committed)
+    restore(previous)
+    return true
+  }
+
+  /** Redo the edit last undone. Returns whether there was one. */
+  function redo(): boolean {
+    endEdit()
+    const next = redoStack.value.pop()
+    if (next === undefined) return false
+    undoStack.value.push(committed)
+    restore(next)
+    return true
   }
 
   function sectionById(id: string): Section | undefined {
@@ -465,6 +575,24 @@ export const useSongStore = defineStore('song', () => {
     }
   }
 
+  /**
+   * Move the loop's end to bar `end` (exclusive), keeping its start; with no loop, or one
+   * that starts at or after `end`, the loop starts at `fallbackStart` instead.
+   */
+  function setLoopEnd(end: number, fallbackStart: number) {
+    const current = song.value.settings.loopRange
+    setLoopRange(current && current.start < end ? current.start : fallbackStart, end)
+  }
+
+  /**
+   * Move the loop's start to bar `start`, keeping its end; with no loop, or one that ends at
+   * or before `start`, the loop ends at `fallbackEnd` (exclusive) instead.
+   */
+  function setLoopStart(start: number, fallbackEnd: number) {
+    const current = song.value.settings.loopRange
+    setLoopRange(start, current && current.end > start ? current.end : fallbackEnd)
+  }
+
   function clearLoopRange() {
     if (!song.value.settings.loopRange) return
     song.value.settings.loopRange = null
@@ -473,7 +601,7 @@ export const useSongStore = defineStore('song', () => {
 
   function rename(name: string) {
     song.value.name = name
-    touch()
+    touch('name')
   }
 
   /** Open `next` as a new song in the library, keeping the current one saved. */
@@ -499,6 +627,7 @@ export const useSongStore = defineStore('song', () => {
     song.value = next
     currentId.value = id
     touch()
+    resetHistory()
   }
 
   /** Make `next` the open song under a fresh id and write it straight away. */
@@ -667,9 +796,17 @@ export const useSongStore = defineStore('song', () => {
     }
   }
 
+  resetHistory()
+
   return {
     song,
     currentId,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    beginEdit,
+    endEdit,
     library,
     revision,
     saveState,
@@ -714,6 +851,8 @@ export const useSongStore = defineStore('song', () => {
     extendLoopRange,
     toggleLoopBar,
     sweepLoopRange,
+    setLoopEnd,
+    setLoopStart,
     clearLoopRange,
     rename,
     loadSong,

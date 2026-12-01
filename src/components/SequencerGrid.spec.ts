@@ -1,7 +1,7 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEditorStore } from '../stores/editor'
 import { useSongStore } from '../stores/song'
 import { useTransportStore } from '../stores/transport'
@@ -17,6 +17,10 @@ async function pointer(target: { element: Element }, type: string, init: Pointer
   target.element.dispatchEvent(new PointerEvent(type, { bubbles, cancelable: bubbles, ...init }))
   await nextTick()
 }
+
+// Every grid listens for keys on the window: one left mounted by an earlier test would answer
+// the next test's shortcuts with its own song.
+enableAutoUnmount(afterEach)
 
 describe('SequencerGrid', () => {
   beforeEach(() => {
@@ -201,6 +205,67 @@ describe('SequencerGrid', () => {
     for (const c of [...store.song.channels]) store.removeChannel(c.id)
     const again = mount(SequencerGrid)
     expect(again.text()).toContain('Add a channel')
+  })
+
+  describe('undo and redo', () => {
+    const cell = (wrapper: ReturnType<typeof mount>, c: number, s: number) =>
+      wrapper.get(`[data-testid="cell-${c}-0-${s}"]`)
+    const key = (init: KeyboardEventInit, target: EventTarget = window) => {
+      const event = new KeyboardEvent('keydown', { ...init, cancelable: true, bubbles: true })
+      target.dispatchEvent(event)
+      return event
+    }
+
+    it('undoes a paint drag as one step with Ctrl+Z and redoes it with Ctrl+Shift+Z or Ctrl+Y', async () => {
+      const store = useSongStore()
+      const id = store.song.channels[0]!.id
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+      const undo = wrapper.get('[data-testid="undo"]')
+      const redo = wrapper.get('[data-testid="redo"]')
+      expect(undo.attributes('disabled')).toBeDefined()
+
+      await pointer(cell(wrapper, 0, 1), 'pointerdown', { button: 0, buttons: 1 })
+      await pointer(cell(wrapper, 0, 2), 'pointerenter', { buttons: 1 })
+      await pointer(cell(wrapper, 0, 3), 'pointerenter', { buttons: 1 })
+      window.dispatchEvent(new Event('pointerup'))
+      await pointer(cell(wrapper, 0, 8), 'pointerdown', { button: 0, buttons: 1, altKey: true })
+      window.dispatchEvent(new Event('pointerup'))
+      await nextTick()
+      expect(store.song.sections[0]!.steps[id]).toEqual([1, 2, 3, 8])
+      expect(undo.attributes('disabled')).toBeUndefined()
+
+      expect(key({ key: 'z', ctrlKey: true }).defaultPrevented).toBe(true)
+      expect(store.song.sections[0]!.steps[id]).toEqual([1, 2, 3])
+      key({ key: 'z', metaKey: true })
+      expect(store.song.sections[0]!.steps[id]).toBeUndefined()
+      await nextTick()
+      expect(undo.attributes('disabled')).toBeDefined()
+
+      key({ key: 'Z', ctrlKey: true, shiftKey: true })
+      expect(store.song.sections[0]!.steps[id]).toEqual([1, 2, 3])
+      key({ key: 'y', ctrlKey: true })
+      expect(store.song.sections[0]!.steps[id]).toEqual([1, 2, 3, 8])
+      await nextTick()
+      expect(redo.attributes('disabled')).toBeDefined()
+
+      await undo.trigger('click')
+      expect(store.song.sections[0]!.steps[id]).toEqual([1, 2, 3])
+      await redo.trigger('click')
+      expect(store.song.sections[0]!.steps[id]).toEqual([1, 2, 3, 8])
+      wrapper.unmount()
+    })
+
+    it('leaves Ctrl+Z to a text field', () => {
+      const store = useSongStore()
+      store.updateSettings({ velocity: 50 })
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+      const input = document.createElement('input')
+      document.body.appendChild(input)
+      expect(key({ key: 'z', ctrlKey: true }, input).defaultPrevented).toBe(false)
+      expect(store.song.settings.velocity).toBe(50)
+      input.remove()
+      wrapper.unmount()
+    })
   })
 
   describe('full screen', () => {
@@ -893,6 +958,38 @@ describe('SequencerGrid', () => {
       await bar(wrapper, 3).trigger('keydown.enter', { metaKey: true })
       expect(store.song.settings.loopRange).toBeNull()
       wrapper.unmount()
+    })
+
+    it('moves the loop end with Ctrl+click and the start with Alt+click on a section header', async () => {
+      const store = useSongStore()
+      const transport = useTransportStore()
+      store.addSection({ bars: 2 })
+      store.addSection({ bars: 3 })
+      // Sections: 0 is bars 0-3, 1 is bars 4-5, 2 is bars 6-8.
+      const header = (i: number) => wrapper.get(`[data-testid="grid-section-${i}"]`)
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+      const seek = vi.spyOn(transport, 'seekToStep')
+
+      // With no loop, either key loops the whole section.
+      await header(1).trigger('click', { ctrlKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 4, end: 6 })
+      await header(2).trigger('click', { ctrlKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 4, end: 9 })
+      await header(0).trigger('click', { altKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 0, end: 9 })
+      await header(2).trigger('click', { altKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 6, end: 9 })
+      // An end before the start (or a start past the end) loops that section instead.
+      await header(0).trigger('click', { metaKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 0, end: 4 })
+      await header(1).trigger('keydown.enter', { altKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 4, end: 6 })
+      expect(seek).not.toHaveBeenCalled()
+
+      // A plain click still puts the cursor there and leaves the loop alone.
+      await header(2).trigger('click')
+      expect(seek).toHaveBeenCalled()
+      expect(store.song.settings.loopRange).toEqual({ start: 4, end: 6 })
     })
 
     it('loops and extends with the keyboard', async () => {

@@ -103,6 +103,15 @@ backend, and songs autosave to local storage.
   inside, and keep the tempo and name of the section they came from. The pasted
   bars become the loop points so they show, and the clipboard survives switching
   songs.
+- **Undo and redo.** Ctrl/Cmd+Z undoes the last edit and Ctrl/Cmd+Shift+Z (or
+  Ctrl+Y) redoes it, as do the Undo and Redo buttons in the Gates panel's
+  header. Any change to the song counts: gates, divisions, blocks and bars,
+  channels, sections and settings. A paint drag across many cells is one step,
+  as is typing a new song name. The loop points are left out, so clicking
+  around the loop strip never buries an edit; they stay where they are when an
+  edit is undone. The history holds the last 200 edits of the open song and is
+  cleared when another song is opened. In a text field the keys are the
+  field's own.
 - **Place the cursor** by clicking a section header or a bar number: the cursor
   goes to the step under the pointer (Enter/Space on a focused header puts it at
   the header's start). While playing, playback jumps there and carries on; while
@@ -148,7 +157,11 @@ backend, and songs autosave to local storage.
   (Cmd+click) and Alt+click work as they do on a row of gates: on a bar outside
   the loop they stretch the loop out to it (Ctrl from a loop before the bar,
   Alt from one after it), and on a looped bar they drop the looped bars from
-  that bar back (Ctrl) or forward (Alt) to the loop's edge. Playback
+  that bar back (Ctrl) or forward (Alt) to the loop's edge. Ctrl+click (Cmd+click) a
+  section header in the grid to move the loop's end to the end of that section,
+  or Alt+click it to move the loop's start to the start of the section; the
+  other point stays where it is (with no loop, or one on the wrong side, the
+  loop becomes the section). Playback
   stays between the points, across sections and tempo changes, and the Loop
   box decides whether the range repeats or plays once and stops. Gates that
   cross a loop point are cut cleanly at it, and the points are saved with the
