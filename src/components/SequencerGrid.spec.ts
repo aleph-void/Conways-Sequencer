@@ -960,6 +960,38 @@ describe('SequencerGrid', () => {
       wrapper.unmount()
     })
 
+    it('moves the loop end with Ctrl+click and the start with Alt+click on a section header', async () => {
+      const store = useSongStore()
+      const transport = useTransportStore()
+      store.addSection({ bars: 2 })
+      store.addSection({ bars: 3 })
+      // Sections: 0 is bars 0-3, 1 is bars 4-5, 2 is bars 6-8.
+      const header = (i: number) => wrapper.get(`[data-testid="grid-section-${i}"]`)
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+      const seek = vi.spyOn(transport, 'seekToStep')
+
+      // With no loop, either key loops the whole section.
+      await header(1).trigger('click', { ctrlKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 4, end: 6 })
+      await header(2).trigger('click', { ctrlKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 4, end: 9 })
+      await header(0).trigger('click', { altKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 0, end: 9 })
+      await header(2).trigger('click', { altKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 6, end: 9 })
+      // An end before the start (or a start past the end) loops that section instead.
+      await header(0).trigger('click', { metaKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 0, end: 4 })
+      await header(1).trigger('keydown.enter', { altKey: true })
+      expect(store.song.settings.loopRange).toEqual({ start: 4, end: 6 })
+      expect(seek).not.toHaveBeenCalled()
+
+      // A plain click still puts the cursor there and leaves the loop alone.
+      await header(2).trigger('click')
+      expect(seek).toHaveBeenCalled()
+      expect(store.song.settings.loopRange).toEqual({ start: 4, end: 6 })
+    })
+
     it('loops and extends with the keyboard', async () => {
       const store = useSongStore()
       const wrapper = mount(SequencerGrid)

@@ -575,6 +575,24 @@ export const useSongStore = defineStore('song', () => {
     }
   }
 
+  /**
+   * Move the loop's end to bar `end` (exclusive), keeping its start; with no loop, or one
+   * that starts at or after `end`, the loop starts at `fallbackStart` instead.
+   */
+  function setLoopEnd(end: number, fallbackStart: number) {
+    const current = song.value.settings.loopRange
+    setLoopRange(current && current.start < end ? current.start : fallbackStart, end)
+  }
+
+  /**
+   * Move the loop's start to bar `start`, keeping its end; with no loop, or one that ends at
+   * or before `start`, the loop ends at `fallbackEnd` (exclusive) instead.
+   */
+  function setLoopStart(start: number, fallbackEnd: number) {
+    const current = song.value.settings.loopRange
+    setLoopRange(start, current && current.end > start ? current.end : fallbackEnd)
+  }
+
   function clearLoopRange() {
     if (!song.value.settings.loopRange) return
     song.value.settings.loopRange = null
@@ -833,6 +851,8 @@ export const useSongStore = defineStore('song', () => {
     extendLoopRange,
     toggleLoopBar,
     sweepLoopRange,
+    setLoopEnd,
+    setLoopStart,
     clearLoopRange,
     rename,
     loadSong,
