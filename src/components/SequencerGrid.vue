@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } fro
 import { rangeContains } from '../core/clipboard'
 import { trackHue } from '../core/colors'
 import { MAX_CHANNELS, MAX_DIVISION, MIN_DIVISION, clamp, isChannelSilenced, type Section } from '../core/song'
+import { useFullscreen } from '../composables/useFullscreen'
 import { isTextField } from '../dom'
 import { useEditorStore } from '../stores/editor'
 import { useSongStore } from '../stores/song'
@@ -22,6 +23,14 @@ const editor = useEditorStore()
  */
 const orientation = computed(() => ui.trackOrientation)
 const vertical = computed(() => isVerticalOrientation(orientation.value))
+
+/**
+ * The editor on its own, full screen: the panel (head, tools and grid) takes the whole
+ * display. The toolbar is out of sight then, so the head grows a play/pause button; Space
+ * still plays and pauses, and Esc (the browser's own key) leaves full screen.
+ */
+const panel = ref<HTMLElement | null>(null)
+const fullscreen = useFullscreen(() => panel.value)
 
 /** Painting state: while the pointer is down we set every entered cell to `paintValue`. */
 const painting = ref(false)
@@ -572,7 +581,7 @@ function cellClass(
 </script>
 
 <template>
-  <section class="panel grid-panel" aria-labelledby="grid-heading" data-testid="grid-panel">
+  <section ref="panel" class="panel grid-panel" aria-labelledby="grid-heading" data-testid="grid-panel">
     <div class="head">
       <h2 id="grid-heading">Gates</h2>
       <span class="muted count" data-testid="channel-count">
@@ -645,6 +654,27 @@ function cellClass(
       </button>
       <button class="primary" :disabled="!store.canAddChannel" data-testid="add-channel" @click="store.addChannel()">
         + Add channel
+      </button>
+      <button
+        v-if="fullscreen.active.value"
+        class="small"
+        :title="transport.playing ? 'Pause where the cursor is (Space)' : 'Play from the cursor (Space)'"
+        data-testid="grid-play"
+        @click="transport.playing ? transport.pause() : transport.resume()"
+      >
+        {{ transport.playing ? '⏸ Pause' : '▶ Play' }}
+      </button>
+      <button
+        v-if="fullscreen.supported"
+        class="small"
+        :class="{ active: fullscreen.active.value }"
+        :aria-pressed="fullscreen.active.value"
+        :title="fullscreen.active.value ? 'Exit full screen (Esc)' : 'Show the gate editor on its own, full screen'"
+        data-testid="grid-fullscreen"
+        @click="fullscreen.toggle()"
+      >
+        <span aria-hidden="true">{{ fullscreen.active.value ? '⤡' : '⤢' }}</span>
+        {{ fullscreen.active.value ? 'Exit full screen' : 'Full screen' }}
       </button>
     </div>
 
@@ -846,6 +876,23 @@ function cellClass(
   display: flex;
   flex-direction: column;
   padding-bottom: 12px;
+}
+
+/*
+ * Full screen the panel is the whole display. It scrolls itself for vertical tracks, whose
+ * box is as tall as the song and otherwise relies on the page to scroll (see `.scroller`).
+ */
+.grid-panel:fullscreen {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg);
+  overflow: auto;
+}
+
+.grid-panel:fullscreen::backdrop {
+  background: var(--bg);
 }
 
 .head {

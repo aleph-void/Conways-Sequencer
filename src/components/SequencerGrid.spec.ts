@@ -203,6 +203,56 @@ describe('SequencerGrid', () => {
     expect(again.text()).toContain('Add a channel')
   })
 
+  describe('full screen', () => {
+    it('hides the control where the browser has no Fullscreen API', () => {
+      const wrapper = mount(SequencerGrid)
+      expect(wrapper.find('[data-testid="grid-fullscreen"]').exists()).toBe(false)
+    })
+
+    it('shows the editor panel full screen, with a play button, and leaves again', async () => {
+      const transport = useTransportStore()
+      const setElement = (el: Element | null) => {
+        Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: el })
+        document.dispatchEvent(new Event('fullscreenchange'))
+      }
+      document.documentElement.requestFullscreen = vi.fn(async () => {})
+      const exit = vi.fn(async () => setElement(null))
+      document.exitFullscreen = exit
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+      const panel = wrapper.get('[data-testid="grid-panel"]').element as HTMLElement
+      const request = vi.fn(async () => setElement(panel))
+      panel.requestFullscreen = request
+      const button = wrapper.get('[data-testid="grid-fullscreen"]')
+      expect(button.text()).toContain('Full screen')
+      expect(wrapper.find('[data-testid="grid-play"]').exists()).toBe(false)
+
+      // The whole page being full screen is not the editor being full screen.
+      setElement(document.documentElement)
+      await nextTick()
+      expect(button.attributes('aria-pressed')).toBe('false')
+      setElement(null)
+
+      await button.trigger('click')
+      await flushPromises()
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(button.attributes('aria-pressed')).toBe('true')
+      expect(button.text()).toContain('Exit full screen')
+
+      const resume = vi.spyOn(transport, 'resume').mockImplementation(() => {})
+      await wrapper.get('[data-testid="grid-play"]').trigger('click')
+      expect(resume).toHaveBeenCalledTimes(1)
+
+      await button.trigger('click')
+      await flushPromises()
+      expect(exit).toHaveBeenCalledTimes(1)
+      expect(button.attributes('aria-pressed')).toBe('false')
+      wrapper.unmount()
+      delete (document.documentElement as Partial<HTMLElement>).requestFullscreen
+      delete (document as Partial<Document>).exitFullscreen
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null })
+    })
+  })
+
   describe('filling a row', () => {
     const cell = (wrapper: ReturnType<typeof mount>, c: number, s: number, section = 0) =>
       wrapper.get(`[data-testid="cell-${c}-${section}-${s}"]`)

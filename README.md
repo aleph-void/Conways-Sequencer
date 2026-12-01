@@ -65,6 +65,10 @@ backend, and songs autosave to local storage.
   on that side only the cell itself is turned on. On a cell that is already on
   the same keys clear instead: Ctrl+click clears the run of gates from that cell
   back to the next empty cell, Alt+click clears it forward.
+- **Full-screen editor.** The Full screen button in the Gates panel's header
+  shows the gate editor on its own across the whole display, with a play/pause
+  button next to it (Space still plays and pauses). Esc or the button leaves
+  full screen. The toolbar's Full screen button shows the whole app instead.
 - **Divide a cell.** Right-click a cell (or press the Menu key or Shift+F10 on
   a focused one) and pick 1 to 8 from the menu: the step then fires that many
   evenly spaced gates back to back inside it, like a ratchet, instead of one
