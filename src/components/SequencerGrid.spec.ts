@@ -290,6 +290,7 @@ describe('SequencerGrid', () => {
       const button = wrapper.get('[data-testid="grid-fullscreen"]')
       expect(button.text()).toContain('Full screen')
       expect(wrapper.find('[data-testid="grid-play"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="minimap"]').exists()).toBe(false)
 
       // The whole page being full screen is not the editor being full screen.
       setElement(document.documentElement)
@@ -302,6 +303,8 @@ describe('SequencerGrid', () => {
       expect(request).toHaveBeenCalledTimes(1)
       expect(button.attributes('aria-pressed')).toBe('true')
       expect(button.text()).toContain('Exit full screen')
+      // The overview of the whole song comes with it.
+      expect(wrapper.find('[data-testid="minimap"]').exists()).toBe(true)
 
       const resume = vi.spyOn(transport, 'resume').mockImplementation(() => {})
       await wrapper.get('[data-testid="grid-play"]').trigger('click')
@@ -311,6 +314,7 @@ describe('SequencerGrid', () => {
       await flushPromises()
       expect(exit).toHaveBeenCalledTimes(1)
       expect(button.attributes('aria-pressed')).toBe('false')
+      expect(wrapper.find('[data-testid="minimap"]').exists()).toBe(false)
       wrapper.unmount()
       delete (document.documentElement as Partial<HTMLElement>).requestFullscreen
       delete (document as Partial<Document>).exitFullscreen

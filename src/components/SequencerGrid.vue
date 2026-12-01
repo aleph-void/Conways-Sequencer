@@ -10,6 +10,7 @@ import { useSongStore } from '../stores/song'
 import { useTransportStore } from '../stores/transport'
 import { isVerticalOrientation, useUiStore } from '../stores/ui'
 import ChannelHeader from './ChannelHeader.vue'
+import SongMinimap from './SongMinimap.vue'
 
 const store = useSongStore()
 const transport = useTransportStore()
@@ -27,7 +28,9 @@ const vertical = computed(() => isVerticalOrientation(orientation.value))
 /**
  * The editor on its own, full screen: the panel (head, tools and grid) takes the whole
  * display. The toolbar is out of sight then, so the head grows a play/pause button; Space
- * still plays and pauses, and Esc (the browser's own key) leaves full screen.
+ * still plays and pauses, and Esc (the browser's own key) leaves full screen. With the rest
+ * of the page gone there is room for an overview of the whole song beside the grid (see
+ * SongMinimap.vue), which shows where in the song the grid is and moves it somewhere else.
  */
 const panel = ref<HTMLElement | null>(null)
 const fullscreen = useFullscreen(() => panel.value)
@@ -748,158 +751,160 @@ function cellClass(
     <p v-if="store.song.sections.length === 0" class="muted">Add a section to see the grid.</p>
     <p v-else-if="store.song.channels.length === 0" class="muted">Add a channel to start drawing gates.</p>
 
-    <div
-      v-else
-      ref="scroller"
-      class="scroller"
-      :class="[vertical ? 'vertical' : 'horizontal', `orient-${orientation}`]"
-      :data-orientation="orientation"
-      data-testid="grid"
-    >
-      <div class="tracks">
-        <div class="header-row sections-row">
-          <div class="corner" />
-          <div
-            v-for="{ section, timing } in sections"
-            :key="section.id"
-            class="section-label"
-            :style="{ '--span': timing.stepCount }"
-            :title="`${section.name}: ${timing.tempo} BPM, ${section.timeSignature.beats}/${section.timeSignature.unit}, ${section.bars} bars. Click to put the cursor there, Ctrl+click to end the loop at the end of this section, Alt+click to start it here`"
-            role="button"
-            tabindex="0"
-            :aria-label="`Put the cursor in ${section.name}`"
-            :data-testid="`grid-section-${timing.index}`"
-            @click="sectionClick(timing, section.bars, $event)"
-            @contextmenu="loopContextMenu"
-            @keydown.enter.prevent="sectionKey(timing, section.bars, $event)"
-            @keydown.space.prevent="sectionKey(timing, section.bars, $event)"
-          >
-            <span class="section-name">{{ section.name }}</span>
-            <span class="section-meta mono">
-              {{ timing.tempo }} BPM · {{ section.timeSignature.beats }}/{{ section.timeSignature.unit }} ·
-              {{ section.bars }} bars
-            </span>
-          </div>
-        </div>
-        <div class="header-row bars-row">
-          <div class="corner" />
-          <template v-for="{ section, timing, bars } in sections" :key="section.id">
+    <div v-else class="body" :class="{ side: vertical }">
+      <SongMinimap v-if="fullscreen.active.value" :scroller="scroller" />
+      <div
+        ref="scroller"
+        class="scroller"
+        :class="[vertical ? 'vertical' : 'horizontal', `orient-${orientation}`]"
+        :data-orientation="orientation"
+        data-testid="grid"
+      >
+        <div class="tracks">
+          <div class="header-row sections-row">
+            <div class="corner" />
             <div
-              v-for="bar in bars"
-              :key="bar.bar"
-              class="bar-label mono"
-              :class="{ 'in-loop': inLoop(bar.globalBar) }"
-              :style="{ '--span': bar.stepsPerBar }"
-              :title="`${section.name} bar ${bar.bar + 1}: click to put the cursor there`"
+              v-for="{ section, timing } in sections"
+              :key="section.id"
+              class="section-label"
+              :style="{ '--span': timing.stepCount }"
+              :title="`${section.name}: ${timing.tempo} BPM, ${section.timeSignature.beats}/${section.timeSignature.unit}, ${section.bars} bars. Click to put the cursor there, Ctrl+click to end the loop at the end of this section, Alt+click to start it here`"
               role="button"
               tabindex="0"
-              :aria-label="`Put the cursor at ${section.name} bar ${bar.bar + 1}`"
-              :data-testid="`bar-label-${bar.globalBar}`"
-              @click="seekFromHeader(timing.startStep + bar.startStep, bar.stepsPerBar, $event)"
-              @keydown.enter.prevent="seekToHeader(timing.startStep + bar.startStep)"
-              @keydown.space.prevent="seekToHeader(timing.startStep + bar.startStep)"
-            >
-              {{ bar.bar + 1 }}
-            </div>
-          </template>
-        </div>
-        <div class="header-row loop-row" data-testid="loop-strip">
-          <div class="corner loop-corner">
-            <span class="loop-title">Loop</span>
-            <button
-              v-if="loopRange"
-              class="loop-clear"
-              type="button"
-              title="Clear the loop points and play the whole song"
-              aria-label="Clear the loop points"
-              data-testid="loop-clear"
-              @click="store.clearLoopRange()"
-            >
-              ✕
-            </button>
-            <span v-else class="loop-hint muted" title="The bars between the loop points are also the selected bars: copy, cut and delete them above the grid">
-              click or drag a bar
-            </span>
-          </div>
-          <template v-for="{ section, bars } in sections" :key="section.id">
-            <div
-              v-for="bar in bars"
-              :key="bar.bar"
-              class="loop-cell"
-              :class="{
-                'in-loop': inLoop(bar.globalBar),
-                'loop-start': loopRange?.start === bar.globalBar,
-                'loop-end': loopRange?.end === bar.globalBar + 1,
-              }"
-              :style="{ '--span': bar.stepsPerBar }"
-              role="button"
-              tabindex="0"
-              :aria-pressed="inLoop(bar.globalBar)"
-              :aria-label="loopLabel(section.name, bar.bar, bar.globalBar)"
-              :title="`Loop ${section.name} bar ${bar.bar + 1}: click for this bar (again to clear), drag across bars, Shift+click to extend`"
-              :data-testid="`loop-bar-${bar.globalBar}`"
-              @pointerdown="loopBegin(bar.globalBar, $event)"
-              @pointerenter="loopEnter(bar.globalBar, $event)"
-              @click="loopTap(bar.globalBar)"
+              :aria-label="`Put the cursor in ${section.name}`"
+              :data-testid="`grid-section-${timing.index}`"
+              @click="sectionClick(timing, section.bars, $event)"
               @contextmenu="loopContextMenu"
-              @keydown.enter.prevent="loopKey(bar.globalBar, $event)"
-              @keydown.space.prevent="loopKey(bar.globalBar, $event)"
-            />
-          </template>
-        </div>
-
-        <div
-          v-for="(channel, channelIndex) in store.song.channels"
-          :key="channel.id"
-          class="channel-row"
-          :class="{ 'is-muted': isChannelSilenced(channel, store.song.channels) }"
-          :style="{ '--track-hue': trackHue(channelIndex) }"
-          :data-testid="`channel-row-${channelIndex}`"
-        >
-          <div class="row-head">
-            <ChannelHeader
-              :channel="channel"
-              :index="channelIndex"
-              :total="store.song.channels.length"
-              :base-note="store.song.settings.baseNote"
-              :vertical="vertical"
-            />
+              @keydown.enter.prevent="sectionKey(timing, section.bars, $event)"
+              @keydown.space.prevent="sectionKey(timing, section.bars, $event)"
+            >
+              <span class="section-name">{{ section.name }}</span>
+              <span class="section-meta mono">
+                {{ timing.tempo }} BPM · {{ section.timeSignature.beats }}/{{ section.timeSignature.unit }} ·
+                {{ section.bars }} bars
+              </span>
+            </div>
           </div>
-          <template v-for="{ section, timing } in sections" :key="section.id">
-            <div
-              v-for="step in timing.stepCount"
-              :key="step"
-              class="cell"
-              :class="
-                cellClass(
-                  section.id,
-                  channel.id,
-                  step - 1,
-                  channelIndex,
-                  timing.startStep + step - 1,
-                  section.subdivision,
-                  timing.stepCount,
-                )
-              "
-              :style="{ '--division': cellGates(section.id, channel.id, step - 1) }"
-              role="checkbox"
-              tabindex="0"
-              :aria-checked="stepOn(section.id, channel.id, step - 1)"
-              :aria-label="cellLabel(channel.name, section, channel.id, step - 1)"
-              :data-division="cellGates(section.id, channel.id, step - 1)"
-              :data-testid="`cell-${channelIndex}-${timing.index}-${step - 1}`"
-              @pointerdown="begin(section.id, channel.id, step - 1, channelIndex, timing.startStep + step - 1, $event)"
-              @pointerenter="enter(section.id, channel.id, step - 1, channelIndex, timing.startStep + step - 1, $event)"
-              @click="tap(section.id, channel.id, step - 1)"
-              @contextmenu="openMenu(section.id, channel.id, step - 1, channelIndex, timing.startStep + step - 1, $event)"
-              @keydown.enter.prevent="
-                keyToggle(section.id, channel.id, step - 1, channelIndex, timing.startStep + step - 1, $event)
-              "
-              @keydown.space.prevent="
-                keyToggle(section.id, channel.id, step - 1, channelIndex, timing.startStep + step - 1, $event)
-              "
-            />
-          </template>
+          <div class="header-row bars-row">
+            <div class="corner" />
+            <template v-for="{ section, timing, bars } in sections" :key="section.id">
+              <div
+                v-for="bar in bars"
+                :key="bar.bar"
+                class="bar-label mono"
+                :class="{ 'in-loop': inLoop(bar.globalBar) }"
+                :style="{ '--span': bar.stepsPerBar }"
+                :title="`${section.name} bar ${bar.bar + 1}: click to put the cursor there`"
+                role="button"
+                tabindex="0"
+                :aria-label="`Put the cursor at ${section.name} bar ${bar.bar + 1}`"
+                :data-testid="`bar-label-${bar.globalBar}`"
+                @click="seekFromHeader(timing.startStep + bar.startStep, bar.stepsPerBar, $event)"
+                @keydown.enter.prevent="seekToHeader(timing.startStep + bar.startStep)"
+                @keydown.space.prevent="seekToHeader(timing.startStep + bar.startStep)"
+              >
+                {{ bar.bar + 1 }}
+              </div>
+            </template>
+          </div>
+          <div class="header-row loop-row" data-testid="loop-strip">
+            <div class="corner loop-corner">
+              <span class="loop-title">Loop</span>
+              <button
+                v-if="loopRange"
+                class="loop-clear"
+                type="button"
+                title="Clear the loop points and play the whole song"
+                aria-label="Clear the loop points"
+                data-testid="loop-clear"
+                @click="store.clearLoopRange()"
+              >
+                ✕
+              </button>
+              <span v-else class="loop-hint muted" title="The bars between the loop points are also the selected bars: copy, cut and delete them above the grid">
+                click or drag a bar
+              </span>
+            </div>
+            <template v-for="{ section, bars } in sections" :key="section.id">
+              <div
+                v-for="bar in bars"
+                :key="bar.bar"
+                class="loop-cell"
+                :class="{
+                  'in-loop': inLoop(bar.globalBar),
+                  'loop-start': loopRange?.start === bar.globalBar,
+                  'loop-end': loopRange?.end === bar.globalBar + 1,
+                }"
+                :style="{ '--span': bar.stepsPerBar }"
+                role="button"
+                tabindex="0"
+                :aria-pressed="inLoop(bar.globalBar)"
+                :aria-label="loopLabel(section.name, bar.bar, bar.globalBar)"
+                :title="`Loop ${section.name} bar ${bar.bar + 1}: click for this bar (again to clear), drag across bars, Shift+click to extend`"
+                :data-testid="`loop-bar-${bar.globalBar}`"
+                @pointerdown="loopBegin(bar.globalBar, $event)"
+                @pointerenter="loopEnter(bar.globalBar, $event)"
+                @click="loopTap(bar.globalBar)"
+                @contextmenu="loopContextMenu"
+                @keydown.enter.prevent="loopKey(bar.globalBar, $event)"
+                @keydown.space.prevent="loopKey(bar.globalBar, $event)"
+              />
+            </template>
+          </div>
+
+          <div
+            v-for="(channel, channelIndex) in store.song.channels"
+            :key="channel.id"
+            class="channel-row"
+            :class="{ 'is-muted': isChannelSilenced(channel, store.song.channels) }"
+            :style="{ '--track-hue': trackHue(channelIndex) }"
+            :data-testid="`channel-row-${channelIndex}`"
+          >
+            <div class="row-head">
+              <ChannelHeader
+                :channel="channel"
+                :index="channelIndex"
+                :total="store.song.channels.length"
+                :base-note="store.song.settings.baseNote"
+                :vertical="vertical"
+              />
+            </div>
+            <template v-for="{ section, timing } in sections" :key="section.id">
+              <div
+                v-for="step in timing.stepCount"
+                :key="step"
+                class="cell"
+                :class="
+                  cellClass(
+                    section.id,
+                    channel.id,
+                    step - 1,
+                    channelIndex,
+                    timing.startStep + step - 1,
+                    section.subdivision,
+                    timing.stepCount,
+                  )
+                "
+                :style="{ '--division': cellGates(section.id, channel.id, step - 1) }"
+                role="checkbox"
+                tabindex="0"
+                :aria-checked="stepOn(section.id, channel.id, step - 1)"
+                :aria-label="cellLabel(channel.name, section, channel.id, step - 1)"
+                :data-division="cellGates(section.id, channel.id, step - 1)"
+                :data-testid="`cell-${channelIndex}-${timing.index}-${step - 1}`"
+                @pointerdown="begin(section.id, channel.id, step - 1, channelIndex, timing.startStep + step - 1, $event)"
+                @pointerenter="enter(section.id, channel.id, step - 1, channelIndex, timing.startStep + step - 1, $event)"
+                @click="tap(section.id, channel.id, step - 1)"
+                @contextmenu="openMenu(section.id, channel.id, step - 1, channelIndex, timing.startStep + step - 1, $event)"
+                @keydown.enter.prevent="
+                  keyToggle(section.id, channel.id, step - 1, channelIndex, timing.startStep + step - 1, $event)
+                "
+                @keydown.space.prevent="
+                  keyToggle(section.id, channel.id, step - 1, channelIndex, timing.startStep + step - 1, $event)
+                "
+              />
+            </template>
+          </div>
         </div>
       </div>
     </div>
@@ -1022,6 +1027,26 @@ function cellClass(
   .head > button {
     margin-left: auto;
   }
+}
+
+/*
+ * The grid and, full screen, the song overview: above the grid for horizontal tracks, down
+ * its far side for vertical ones (where the box then scrolls the song itself, see below).
+ */
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.grid-panel:fullscreen .body.side {
+  flex-direction: row-reverse;
+}
+
+.body > .scroller {
+  min-width: 0;
 }
 
 /*
