@@ -124,7 +124,8 @@ function inLoop(globalBar: number): boolean {
 /**
  * Loop-strip drag state: a mouse or pen press on a bar loops that bar and dragging across
  * other bars stretches the range between the press and the pointer. Shift extends the
- * existing range instead. A finger taps one bar (a drag has to scroll the grid).
+ * existing range instead. A finger taps one bar (a drag has to scroll the grid). Pressing
+ * the one bar that is looped clears the loop points (a drag from it still sets a range).
  */
 const selecting = ref(false)
 let anchorBar = 0
@@ -140,7 +141,7 @@ function loopBegin(globalBar: number, event: PointerEvent) {
     anchorBar = globalBar === range.start ? range.end - 1 : range.start
   } else {
     anchorBar = globalBar
-    store.setLoopBar(globalBar)
+    store.toggleLoopBar(globalBar)
   }
 }
 
@@ -151,17 +152,17 @@ function loopEnter(globalBar: number, event: PointerEvent) {
 
 function loopTap(globalBar: number) {
   if (lastPointerType !== 'touch') return
-  store.setLoopBar(globalBar)
+  store.toggleLoopBar(globalBar)
 }
 
 function loopKey(globalBar: number, event: KeyboardEvent) {
   if (event.shiftKey) store.extendLoopRange(globalBar)
-  else store.setLoopBar(globalBar)
+  else store.toggleLoopBar(globalBar)
 }
 
 function loopLabel(sectionName: string, bar: number, globalBar: number): string {
   const state = inLoop(globalBar) ? 'in the loop' : 'not in the loop'
-  return `Loop ${sectionName} bar ${bar + 1} (${state}); Shift extends the loop to it`
+  return `Loop ${sectionName} bar ${bar + 1} (${state}); again clears the loop, Shift extends it to this bar`
 }
 
 // ---- the cursor -------------------------------------------------------------
@@ -299,6 +300,16 @@ function onKey(event: KeyboardEvent) {
   if (handled) event.preventDefault()
 }
 
+/**
+ * Ctrl (or Cmd) held on a cell fills its row back to the nearest gate before it, Alt
+ * forward to the nearest gate after it; neither held, or both, is an ordinary press.
+ */
+function fillDirection(event: MouseEvent | KeyboardEvent): -1 | 1 | 0 {
+  const back = event.ctrlKey || event.metaKey
+  if (back === event.altKey) return 0
+  return back ? -1 : 1
+}
+
 function begin(
   sectionId: string,
   channelId: string,
@@ -313,6 +324,11 @@ function begin(
   if (event.shiftKey) {
     selectingCells.value = true
     editor.selectCell({ channel: channelIndex, step: globalStep })
+    return
+  }
+  const fill = fillDirection(event)
+  if (fill) {
+    store.fillToNeighbor(channelId, globalStep, fill)
     return
   }
   paintValue.value = !stepOn(sectionId, channelId, step)
@@ -347,7 +363,9 @@ function keyToggle(
   globalStep: number,
   event: KeyboardEvent,
 ) {
+  const fill = fillDirection(event)
   if (event.shiftKey) editor.extendTo({ channel: channelIndex, step: globalStep })
+  else if (fill) store.fillToNeighbor(channelId, globalStep, fill)
   else store.toggleStep(sectionId, channelId, step)
 }
 
@@ -417,6 +435,8 @@ function openMenu(
   event: MouseEvent,
 ) {
   event.preventDefault()
+  // macOS sends a context menu for Ctrl+click, which fills the row instead (see `begin`).
+  if (event.ctrlKey && event.button === 0) return
   const cell = event.currentTarget as HTMLElement
   // The keyboard opens the menu with no pointer position: put it by the cell instead.
   const rect = cell.getBoundingClientRect()
@@ -716,7 +736,7 @@ function cellClass(
               tabindex="0"
               :aria-pressed="inLoop(bar.globalBar)"
               :aria-label="loopLabel(section.name, bar.bar, bar.globalBar)"
-              :title="`Loop ${section.name} bar ${bar.bar + 1}: click for this bar, drag across bars, Shift+click to extend`"
+              :title="`Loop ${section.name} bar ${bar.bar + 1}: click for this bar (again to clear), drag across bars, Shift+click to extend`"
               :data-testid="`loop-bar-${bar.globalBar}`"
               @pointerdown="loopBegin(bar.globalBar, $event)"
               @pointerenter="loopEnter(bar.globalBar, $event)"

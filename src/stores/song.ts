@@ -255,6 +255,38 @@ export const useSongStore = defineStore('song', () => {
   }
 
   /**
+   * Fill a channel's row from the step at `globalStep` (on the whole-song step axis) to the
+   * nearest gate before it (`direction` -1) or after it (1), across sections, so the two
+   * become one run. With no gate on that side only the step itself is turned on.
+   */
+  function fillToNeighbor(channelId: string, globalStep: number, direction: -1 | 1) {
+    if (!channelById(channelId)) return
+    const sections = timeline.value
+    const at = sections.findIndex((t) => globalStep >= t.startStep && globalStep < t.startStep + t.stepCount)
+    if (at < 0) return
+    let neighbor: number | null = null
+    for (let i = at; i >= 0 && i < sections.length && neighbor === null; i += direction) {
+      const timing = sections[i]!
+      const gates = (song.value.sections[timing.index]?.steps[channelId] ?? [])
+        .map((step) => timing.startStep + step)
+        .filter((step) => (direction < 0 ? step < globalStep : step > globalStep))
+      if (gates.length) neighbor = direction < 0 ? Math.max(...gates) : Math.min(...gates)
+    }
+    const from = Math.min(globalStep, neighbor ?? globalStep)
+    const to = Math.max(globalStep, neighbor ?? globalStep)
+    for (const timing of sections) {
+      const section = song.value.sections[timing.index]
+      const first = Math.max(from, timing.startStep) - timing.startStep
+      const last = Math.min(to, timing.startStep + timing.stepCount - 1) - timing.startStep
+      if (!section || first > last) continue
+      const steps = new Set(section.steps[channelId])
+      for (let step = first; step <= last; step++) steps.add(step)
+      section.steps[channelId] = [...steps].sort((a, b) => a - b)
+    }
+    touch()
+  }
+
+  /**
    * Divide one step `division` ways (1 makes it a plain gate again; see `Section.divisions`),
    * turning it on first when it is off.
    */
@@ -377,6 +409,13 @@ export const useSongStore = defineStore('song', () => {
   /** Loop a single bar. */
   function setLoopBar(bar: number) {
     setLoopRange(bar, bar + 1)
+  }
+
+  /** Loop a single bar, or clear the loop points when that bar alone is already looped. */
+  function toggleLoopBar(bar: number) {
+    const current = song.value.settings.loopRange
+    if (current && current.start === bar && current.end === bar + 1) clearLoopRange()
+    else setLoopBar(bar)
   }
 
   /** Stretch the loop points so they also cover `bar` (set them to that bar when there are none). */
@@ -617,6 +656,7 @@ export const useSongStore = defineStore('song', () => {
     updateSection,
     toggleStep,
     setStep,
+    fillToNeighbor,
     setDivision,
     clearSection,
     clearChannel,
@@ -632,6 +672,7 @@ export const useSongStore = defineStore('song', () => {
     setLoopRange,
     setLoopBar,
     extendLoopRange,
+    toggleLoopBar,
     clearLoopRange,
     rename,
     loadSong,

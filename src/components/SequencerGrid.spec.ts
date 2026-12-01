@@ -203,6 +203,58 @@ describe('SequencerGrid', () => {
     expect(again.text()).toContain('Add a channel')
   })
 
+  describe('filling a row', () => {
+    const cell = (wrapper: ReturnType<typeof mount>, c: number, s: number, section = 0) =>
+      wrapper.get(`[data-testid="cell-${c}-${section}-${s}"]`)
+
+    it('fills back to the nearest gate with Ctrl+click and forward with Alt+click', async () => {
+      const store = useSongStore()
+      const id = store.song.channels[0]!.id
+      const section = store.song.sections[0]!
+      store.setStep(section.id, id, 2, true)
+      store.setStep(section.id, id, 12, true)
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+
+      await pointer(cell(wrapper, 0, 6), 'pointerdown', { button: 0, buttons: 1, ctrlKey: true })
+      expect(section.steps[id]).toEqual([2, 3, 4, 5, 6, 12])
+      // The press does not start a paint drag.
+      await pointer(cell(wrapper, 0, 8), 'pointerenter', { buttons: 1 })
+      expect(section.steps[id]).toEqual([2, 3, 4, 5, 6, 12])
+      window.dispatchEvent(new Event('pointerup'))
+
+      await pointer(cell(wrapper, 0, 9), 'pointerdown', { button: 0, buttons: 1, altKey: true })
+      expect(section.steps[id]).toEqual([2, 3, 4, 5, 6, 9, 10, 11, 12])
+      window.dispatchEvent(new Event('pointerup'))
+
+      // With no gate on that side only the cell itself is turned on; other rows are untouched.
+      await pointer(cell(wrapper, 0, 0), 'pointerdown', { button: 0, buttons: 1, ctrlKey: true })
+      await pointer(cell(wrapper, 0, 14), 'pointerdown', { button: 0, buttons: 1, altKey: true })
+      expect(section.steps[id]).toEqual([0, 2, 3, 4, 5, 6, 9, 10, 11, 12, 14])
+      expect(Object.keys(section.steps)).toEqual([id])
+      wrapper.unmount()
+    })
+
+    it('fills across sections and from the keyboard, and Ctrl+click opens no menu', async () => {
+      const store = useSongStore()
+      store.addSection({ bars: 1 })
+      const id = store.song.channels[1]!.id
+      const [first, second] = store.song.sections
+      const last = store.timeline[0]!.stepCount - 1
+      store.setStep(first!.id, id, last - 1, true)
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+
+      await cell(wrapper, 1, 2, 1).trigger('keydown.enter', { ctrlKey: true })
+      expect(first!.steps[id]).toEqual([last - 1, last])
+      expect(second!.steps[id]).toEqual([0, 1, 2])
+      await cell(wrapper, 1, last - 3).trigger('keydown.space', { altKey: true })
+      expect(first!.steps[id]).toEqual([last - 3, last - 2, last - 1, last])
+
+      await cell(wrapper, 1, 5, 1).trigger('contextmenu', { ctrlKey: true, button: 0 })
+      expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+  })
+
   describe('selection and clipboard', () => {
     const cell = (wrapper: ReturnType<typeof mount>, c: number, s: number, section = 0) =>
       wrapper.get(`[data-testid="cell-${c}-${section}-${s}"]`)
@@ -702,6 +754,33 @@ describe('SequencerGrid', () => {
       expect(store.song.settings.loopRange).toBeNull()
       await bar(wrapper, 2).trigger('click')
       expect(store.song.settings.loopRange).toEqual({ start: 2, end: 3 })
+      wrapper.unmount()
+    })
+
+    it('clears the loop when the one looped bar is pressed again', async () => {
+      const store = useSongStore()
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+      await pointer(bar(wrapper, 2), 'pointerdown', { button: 0, buttons: 1 })
+      window.dispatchEvent(new Event('pointerup'))
+      expect(store.song.settings.loopRange).toEqual({ start: 2, end: 3 })
+      await pointer(bar(wrapper, 2), 'pointerdown', { button: 0, buttons: 1 })
+      expect(store.song.settings.loopRange).toBeNull()
+      // A drag from the cleared bar still sets a range.
+      await pointer(bar(wrapper, 3), 'pointerenter', { buttons: 1 })
+      expect(store.song.settings.loopRange).toEqual({ start: 2, end: 4 })
+      window.dispatchEvent(new Event('pointerup'))
+      // A bar inside a longer range narrows the loop to that bar rather than clearing it.
+      await pointer(bar(wrapper, 3), 'pointerdown', { button: 0, buttons: 1 })
+      window.dispatchEvent(new Event('pointerup'))
+      expect(store.song.settings.loopRange).toEqual({ start: 3, end: 4 })
+      // The keyboard and a finger tap clear it too.
+      await bar(wrapper, 3).trigger('keydown.enter')
+      expect(store.song.settings.loopRange).toBeNull()
+      await pointer(bar(wrapper, 1), 'pointerdown', { button: 0, buttons: 1, pointerType: 'touch' })
+      await bar(wrapper, 1).trigger('click')
+      expect(store.song.settings.loopRange).toEqual({ start: 1, end: 2 })
+      await bar(wrapper, 1).trigger('click')
+      expect(store.song.settings.loopRange).toBeNull()
       wrapper.unmount()
     })
 
