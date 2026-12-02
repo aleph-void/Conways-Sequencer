@@ -69,6 +69,13 @@ backend, and songs autosave to local storage.
   shows the gate editor on its own across the whole display, with a play/pause
   button next to it (Space still plays and pauses). Esc or the button leaves
   full screen. The toolbar's Full screen button shows the whole app instead.
+- **Song overview.** In the full-screen editor a strip beside the grid shows
+  the whole song at once, like the minimap of a code editor: every track's
+  gates, the sections, the loop and the playhead, with a box over the part the
+  grid is showing. Click anywhere on it to jump there, or drag to scroll the
+  grid along; with the strip focused the arrow keys, Page Up/Down, Home and End
+  move the view. It runs across the top for horizontal tracks and down the
+  right side for vertical ones.
 - **Divide a cell.** Right-click a cell (or press the Menu key or Shift+F10 on
   a focused one) and pick 1 to 8 from the menu: the step then fires that many
   evenly spaced gates back to back inside it, like a ratchet, instead of one

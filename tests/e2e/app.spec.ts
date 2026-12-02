@@ -132,6 +132,35 @@ test.describe('shell', () => {
     await expect(button).toHaveAttribute('aria-pressed', 'false')
   })
 
+  test('navigates the song from the overview in the full-screen editor', async ({ midiPage: page }) => {
+    await expect(page.getByTestId('minimap')).toHaveCount(0)
+    await page.getByTestId('grid-fullscreen').click()
+    const minimap = page.getByTestId('minimap')
+    await expect(minimap).toBeVisible()
+    await expect(page.getByTestId('minimap-viewport')).toBeVisible()
+    const first = page.getByTestId('cell-0-0-0')
+    const last = page.getByTestId('cell-0-0-63')
+    await expect(first).toBeInViewport()
+    await expect(last).not.toBeInViewport()
+
+    // A press near the end of the strip brings the end of the song into view.
+    const box = (await minimap.boundingBox())!
+    await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2)
+    await expect(last).toBeInViewport()
+    await expect(minimap).toHaveAttribute('aria-valuenow', '100')
+
+    // Dragging the view box back to the start scrolls the grid with it.
+    await page.mouse.move(box.x + box.width - 20, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x, box.y + box.height / 2, { steps: 4 })
+    await page.mouse.up()
+    await expect(minimap).toHaveAttribute('aria-valuenow', '0')
+    await expect(last).not.toBeInViewport()
+
+    await page.getByTestId('grid-fullscreen').click()
+    await expect(minimap).toHaveCount(0)
+  })
+
   test('explains when Web MIDI is unavailable', async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: undefined })
