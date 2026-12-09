@@ -191,6 +191,13 @@ function remove(section: Section) {
             />
           </td>
           <td>
+            <span
+              v-if="section.tempo === null"
+              class="muted inherit"
+              :title="`Inherits ${store.resolvedTempos[index]} BPM`"
+              data-testid="tempo-inherited"
+              >↳<span class="sr-only"> inherits {{ store.resolvedTempos[index] }}</span></span
+            >
             <input
               type="number"
               :min="MIN_TEMPO"
@@ -203,24 +210,23 @@ function remove(section: Section) {
               data-testid="section-tempo"
               @change="onTempo(section, $event)"
             />
-            <span v-if="section.tempo === null" class="muted inherit" data-testid="tempo-inherited">
-              ↳ {{ store.resolvedTempos[index] }}
-            </span>
           </td>
-          <td class="sig">
-            <input
-              type="number"
-              min="1"
-              max="32"
-              :value="section.timeSignature.beats"
-              aria-label="Beats per bar"
-              data-testid="section-beats"
-              @change="onBeats(section, $event)"
-            />
-            <span>/</span>
-            <select :value="section.timeSignature.unit" aria-label="Beat unit" data-testid="section-unit" @change="onUnit(section, $event)">
-              <option v-for="u in TIME_SIGNATURE_UNITS" :key="u" :value="u">{{ u }}</option>
-            </select>
+          <td>
+            <div class="sig">
+              <input
+                type="number"
+                min="1"
+                max="32"
+                :value="section.timeSignature.beats"
+                aria-label="Beats per bar"
+                data-testid="section-beats"
+                @change="onBeats(section, $event)"
+              />
+              <span>/</span>
+              <select :value="section.timeSignature.unit" aria-label="Beat unit" data-testid="section-unit" @change="onUnit(section, $event)">
+                <option v-for="u in TIME_SIGNATURE_UNITS" :key="u" :value="u">{{ u }}</option>
+              </select>
+            </div>
           </td>
           <td>
             <input
@@ -239,6 +245,13 @@ function remove(section: Section) {
             </select>
           </td>
           <td>
+            <span
+              v-if="section.swing === null"
+              class="muted inherit"
+              :title="`Inherits ${store.resolvedSwings[index]} % swing`"
+              data-testid="swing-inherited"
+              >↳<span class="sr-only"> inherits {{ store.resolvedSwings[index] }}</span></span
+            >
             <input
               type="number"
               :min="MIN_SWING"
@@ -251,15 +264,13 @@ function remove(section: Section) {
                   ? `Inherits ${store.resolvedSwings[index]} % swing`
                   : `Swing: ${MIN_SWING} % is straight, 67 % a triplet feel, ${MAX_SWING} % the hardest shuffle`
               "
+              class="swing"
               aria-label="Swing"
               data-testid="section-swing"
               @change="onSwing(section, $event)"
             />
-            <span v-if="section.swing === null" class="muted inherit" data-testid="swing-inherited">
-              ↳ {{ store.resolvedSwings[index] }}
-            </span>
           </td>
-          <td class="mono muted">
+          <td class="mono muted length">
             {{ store.timeline[index]?.stepCount }} steps · {{ formatDuration(store.timeline[index]?.duration ?? 0) }}
           </td>
           <td class="actions">
@@ -327,8 +338,42 @@ function remove(section: Section) {
   white-space: nowrap;
 }
 
+/*
+ * The panel shares its line with the module settings, editor and song panels, so the
+ * table is kept compact: narrow inputs, tight cells, and the length allowed to wrap.
+ */
+.sections th,
+.sections td {
+  padding: 3px;
+}
+
+.sections input,
+.sections select {
+  padding: 5px 5px;
+}
+
+.sections input[type='number'] {
+  width: 4.6em;
+}
+
+/* Swing is at most two digits. */
+.sections input.swing {
+  width: 3.8em;
+}
+
+.sections td.length {
+  white-space: normal;
+  min-width: 5.5em;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.sections button.icon {
+  padding: 4px 6px;
+}
+
 .name {
-  width: 110px;
+  width: 70px;
 }
 
 .sig {
@@ -337,18 +382,22 @@ function remove(section: Section) {
   gap: 4px;
 }
 
-.sig input {
-  width: 4em;
+.sections .sig input {
+  width: 3.2em;
 }
 
+/*
+ * An inherited tempo or swing is marked with an arrow before its input; the input's
+ * placeholder already shows the value, so the arrow alone keeps the column narrow.
+ */
 .inherit {
-  font-size: 11px;
-  margin-left: 4px;
+  margin-right: 2px;
+  cursor: help;
 }
 
 .actions {
   display: flex;
-  gap: 4px;
+  gap: 2px;
 }
 
 .handle-cell {
@@ -360,7 +409,8 @@ function remove(section: Section) {
   cursor: grab;
   color: var(--text-muted);
   letter-spacing: -0.3em;
-  padding-right: 0.45em;
+  padding-left: 4px;
+  padding-right: calc(4px + 0.3em);
   touch-action: none;
   user-select: none;
 }
