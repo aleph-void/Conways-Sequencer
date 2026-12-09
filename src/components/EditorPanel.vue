@@ -21,11 +21,14 @@ function onOrientation(event: Event) {
         </select>
       </label>
     </div>
-    <p class="muted note">
+    <details class="note">
+      <summary>About orientation</summary>
+      <p class="muted">
       Which way time runs along a channel's track. Left to right and right to left keep one row per channel, with
       the steps running away from its name; top to bottom and bottom to top make each channel a column instead.
       This is a preference of this browser, not part of the song.
-    </p>
+      </p>
+    </details>
   </section>
 </template>
 
@@ -33,5 +36,19 @@ function onOrientation(event: Event) {
 .note {
   margin: 10px 0 0;
   font-size: 12px;
+}
+
+.note summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  width: fit-content;
+}
+
+.note summary:hover {
+  color: var(--accent-light);
+}
+
+.note p {
+  margin: 6px 0 0;
 }
 </style>

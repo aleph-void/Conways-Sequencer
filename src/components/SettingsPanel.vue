@@ -31,7 +31,7 @@ function setMeasureTrigger(event: Event) {
 <template>
   <section class="panel" aria-labelledby="settings-heading">
     <h2 id="settings-heading">Module settings</h2>
-    <div class="row">
+    <div class="fields">
       <label>
         <span>MIDI channel</span>
         <input
@@ -89,7 +89,9 @@ function setMeasureTrigger(event: Event) {
         />
       </label>
     </div>
-    <p class="muted note">
+    <details class="note">
+      <summary>How the outputs map</summary>
+      <p class="muted">
       Output 1 = {{ noteName(settings.baseNote) }} ({{ settings.baseNote }}), output {{ MAX_CHANNELS }} =
       {{ noteName(settings.baseNote + MAX_CHANNELS - 1) }} ({{ settings.baseNote + MAX_CHANNELS - 1 }}). A gate stays
       high for every step it is drawn on and only drops at the next empty step. While the song is playing, the
@@ -102,13 +104,40 @@ function setMeasureTrigger(event: Event) {
         every bar, following each section's time signature.
       </template>
       <template v-else>Set a measure trigger note to pulse an output at the start of every bar.</template>
-    </p>
+      </p>
+    </details>
   </section>
 </template>
 
 <style scoped>
+/* A compact grid, so the panel stays short beside the others in the settings drawer. */
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 10px 8px;
+  align-items: end;
+}
+
+.fields input {
+  width: 100%;
+}
+
 .note {
   margin: 10px 0 0;
   font-size: 12px;
+}
+
+.note summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  width: fit-content;
+}
+
+.note summary:hover {
+  color: var(--accent-light);
+}
+
+.note p {
+  margin: 6px 0 0;
 }
 </style>

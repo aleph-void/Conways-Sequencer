@@ -68,12 +68,10 @@ const tracksVertical = computed(() => isVerticalOrientation(ui.trackOrientation)
         </div>
       </div>
       <div v-if="ui.settingsOpen" id="settings-drawer" class="drawer" data-testid="settings-drawer">
-        <SectionsPanel />
-        <div class="drawer-side">
-          <SettingsPanel />
-          <EditorPanel />
-          <SongIO />
-        </div>
+        <SectionsPanel class="drawer-sections" />
+        <SettingsPanel class="drawer-settings" />
+        <EditorPanel />
+        <SongIO />
       </div>
       <div class="workspace">
         <SequencerGrid />
@@ -174,17 +172,45 @@ button.active .glyph {
   color: var(--accent-light);
 }
 
+/*
+ * Sections, module settings, editor and song sit side by side on one line, so the drawer
+ * is only as tall as its tallest panel and the grid keeps the rest of the screen. Where
+ * they do not all fit (narrower windows) they wrap onto further lines.
+ */
 .drawer {
   flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: minmax(420px, 2fr) minmax(280px, 1fr);
-  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
   gap: 12px;
 }
 
-/* Grid items default to min-width:auto, which would let the sections table widen the page. */
+/* Flex items default to min-width:auto, which would let the sections table widen the page. */
 .drawer > * {
   min-width: 0;
+  flex: 1 1 160px;
+}
+
+.drawer > .drawer-sections {
+  flex: 4 1 660px;
+}
+
+.drawer > .drawer-settings {
+  flex: 1.2 1 250px;
+}
+
+/*
+ * On a desktop-sized window the four panels never wrap: one line, each panel as tall as
+ * the tallest, so a short screen can cap the line's height and let each panel scroll.
+ */
+@media (min-width: 1200px) {
+  .drawer {
+    flex-wrap: nowrap;
+  }
+
+  .drawer > * {
+    overflow: auto;
+  }
 }
 
 /* The gate grid, with the module view beside it when shown. */
@@ -212,17 +238,7 @@ button.active .glyph {
   }
 }
 
-.drawer-side {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
 @media (max-width: 1000px) {
-  .drawer {
-    grid-template-columns: 1fr;
-  }
-
   .divider {
     display: none;
   }
@@ -238,8 +254,7 @@ button.active .glyph {
   .drawer {
     flex: 0 100 auto;
     min-height: 180px;
-    max-height: 45vh;
-    overflow: auto;
+    max-height: 40vh;
   }
 }
 
