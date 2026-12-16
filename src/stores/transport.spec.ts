@@ -53,7 +53,10 @@ describe('useTransportStore', () => {
     expect(transport.playing).toBe(false)
     expect(transport.positionSeconds).toBe(0)
     expect(transport.currentStep).toBe(-1)
-    expect(out.sent.at(-1)).toEqual([[0x80, 99, 0], 600])
+    // The gate drops where the events already handed to the output end (the clock pulse at
+    // 718.75 ms, inside the 120 ms look-ahead), not while they are still playing out.
+    expect(out.sent.at(-1)).toEqual([[0x80, 99, 0], 718.75])
+    expect(Math.max(...out.sent.map((s) => s[1]!))).toBe(718.75)
   })
 
   it('pulses the x16 clock on note 98 sixteen times per quarter note while playing', async () => {
@@ -135,10 +138,12 @@ describe('useTransportStore', () => {
     transport.toggle()
     expect(transport.playing).toBe(false)
     expect(transport.paused).toBe(true)
-    expect(transport.positionSeconds).toBeCloseTo(0.3, 1)
+    // The pause lands where the events already handed to the output end, inside the look-ahead.
+    expect(transport.positionSeconds).toBeGreaterThanOrEqual(0.3)
+    expect(transport.positionSeconds).toBeLessThanOrEqual(0.42)
   })
 
-  it('pauses where the cursor is, keeps the readout there and resumes from it', async () => {
+  it('pauses where the queued events end, keeps the readout there and resumes from it', async () => {
     const song = useSongStore()
     const transport = useTransportStore()
     const sec = song.song.sections[0]!
@@ -151,26 +156,33 @@ describe('useTransportStore', () => {
     transport.pause()
     expect(transport.playing).toBe(false)
     expect(transport.paused).toBe(true)
-    expect(transport.positionSeconds).toBeCloseTo(0.6, 2)
-    expect(transport.currentStep).toBe(4)
+    // Events up to 720 ms were already handed to the output; the last is the clock pulse at
+    // 718.75 ms, and that is where the pause takes effect: the cursor, and the gate dropping.
+    expect(transport.positionSeconds).toBeCloseTo(0.71875, 6)
+    expect(transport.currentStep).toBe(5)
     expect(transport.position?.sectionIndex).toBe(0)
     // Pausing drops the gate (after the note-off of any clock pulse that was high)...
-    expect(out.sent.at(-1)).toEqual([[0x80, 99, 0], 600])
+    expect(out.sent.at(-1)).toEqual([[0x80, 99, 0], 718.75])
+    expect(Math.max(...out.sent.map((s) => s[1]!))).toBe(718.75)
     const sentBefore = out.sent.length
     // ...and nothing more goes out while paused.
     await vi.advanceTimersByTimeAsync(1000)
     expect(out.sent).toHaveLength(sentBefore)
-    expect(transport.positionSeconds).toBeCloseTo(0.6, 2)
+    expect(transport.positionSeconds).toBeCloseTo(0.71875, 6)
 
     transport.resume()
     expect(transport.playing).toBe(true)
     expect(transport.paused).toBe(false)
-    // The gate goes high again; the step at 0 s is not replayed, the one at 1.0 s follows 400 ms later.
+    // The gate goes high again; the step at 0 s is not replayed, and the one at 1.0 s follows
+    // 281.25 ms later: nothing between the pause point and it is repeated or skipped.
     expect(out.sent[sentBefore]).toEqual([[0x90, 99, 100], 1600])
     await vi.advanceTimersByTimeAsync(500)
     const ons = out.sent.slice(sentBefore + 1).filter((s) => s[0][0] === 0x90 && s[0][1] === 36)
-    expect(ons).toEqual([[[0x90, 36, 100], 2000]])
-    expect(transport.positionSeconds).toBeCloseTo(1.1, 1)
+    expect(ons).toEqual([[[0x90, 36, 100], 1881.25]])
+    // The clock carries on at its 31.25 ms spacing from the pulse the pause landed on.
+    const clockOns = out.sent.slice(sentBefore + 1).filter((s) => s[0][0] === 0x90 && s[0][1] === 98).map((s) => s[1]!)
+    expect(clockOns.slice(0, 3)).toEqual([1600, 1631.25, 1662.5])
+    expect(transport.positionSeconds).toBeCloseTo(1.2, 1)
   })
 
   it('resumes a gate that was held across the pause point', async () => {
@@ -288,7 +300,7 @@ describe('useTransportStore', () => {
     transport.play()
     await vi.advanceTimersByTimeAsync(5000)
     transport.pause()
-    expect(transport.positionSeconds).toBeCloseTo(5, 1)
+    expect(transport.positionSeconds).toBeCloseTo(5.1, 1)
     song.updateSection(song.song.sections[0]!.id, { bars: 1 }) // 2 s long now
     transport.resume()
     expect(transport.playing).toBe(true)
@@ -314,6 +326,29 @@ describe('useTransportStore', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(out.sent.some((s) => s[0][1] === 37 && s[1] === 1000)).toBe(true)
     expect(transport.playing).toBe(true)
+  })
+
+  it('stays on the same beat when the tempo changes while playing', async () => {
+    const song = useSongStore()
+    const transport = useTransportStore()
+    const sec = song.song.sections[0]!
+    transport.play()
+    await vi.advanceTimersByTimeAsync(3000) // 120 BPM: 6 quarter notes in
+    song.updateSection(sec.id, { tempo: 60 })
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(16)
+    // Still about 6 quarter notes in, which is 6 s at 60 BPM, not 3 s (3 quarter notes).
+    expect(transport.positionSeconds).toBeGreaterThan(5.9)
+    expect(transport.positionSeconds).toBeLessThan(6.3)
+    await vi.advanceTimersByTimeAsync(1000)
+    // The x16 clock runs on without a hiccup: 31.25 ms apart, then 62.5 ms. The one pulse the
+    // change falls in is part old tempo, part new, so it lies between the two; none is shorter
+    // than the old spacing or longer than the new.
+    const ons = out.sent.filter((s) => s[0][0] === 0x90 && s[0][1] === 98).map((s) => s[1]!)
+    const gaps = ons.slice(1).map((at, i) => Math.round((at - ons[i]!) * 1000) / 1000)
+    expect(gaps.filter((gap) => gap !== 31.25 && gap !== 62.5).length).toBeLessThanOrEqual(1)
+    expect(Math.min(...gaps)).toBe(31.25)
+    expect(Math.max(...gaps)).toBe(62.5)
   })
 
   it('stops at the end when loop is off and resets', async () => {
@@ -421,12 +456,15 @@ describe('useTransportStore', () => {
       await vi.advanceTimersByTimeAsync(1000)
       transport.pause()
       expect(transport.paused).toBe(true)
-      expect(transport.positionSeconds).toBeCloseTo(3, 2)
+      // 1 s into the range, plus the events already handed to the output (up to 120 ms).
+      const pausedAt = transport.positionSeconds
+      expect(pausedAt).toBeGreaterThanOrEqual(3)
+      expect(pausedAt).toBeLessThanOrEqual(3.12)
       transport.resume()
       expect(transport.playing).toBe(true)
-      expect(transport.positionSeconds).toBeCloseTo(3, 2)
+      expect(transport.positionSeconds).toBe(pausedAt)
       await vi.advanceTimersByTimeAsync(500)
-      expect(transport.positionSeconds).toBeCloseTo(3.5, 1)
+      expect(transport.positionSeconds).toBeCloseTo(pausedAt + 0.5, 1)
 
       transport.reset()
       expect(transport.playing).toBe(true)
@@ -445,7 +483,7 @@ describe('useTransportStore', () => {
       transport.play()
       await vi.advanceTimersByTimeAsync(1000)
       transport.pause()
-      expect(transport.positionSeconds).toBeCloseTo(1, 2)
+      expect(transport.positionSeconds).toBeCloseTo(1.1, 1)
       song.setLoopRange(1, 3)
       transport.resume()
       expect(transport.positionSeconds).toBe(2)
@@ -486,11 +524,13 @@ describe('useTransportStore', () => {
     it('carries on inside new loop points set while playing, or restarts when left outside', async () => {
       const song = useSongStore()
       const transport = useTransportStore()
-      // A restart is anchored after the clock pulses already handed to the output, so the cursor
-      // may read up to the 120 ms look-ahead behind where it was.
+      // A pass that starts over is anchored after the clock pulses already handed to the output,
+      // so the cursor may read up to the 120 ms look-ahead behind. One that carries on does so
+      // from where those pulses end, so the cursor stays put (the readout itself is refreshed
+      // once per 16 ms frame, hence the margin above).
       const expectNear = (expected: number) => {
         expect(transport.positionSeconds).toBeGreaterThan(expected - 0.13)
-        expect(transport.positionSeconds).toBeLessThanOrEqual(expected + 0.001)
+        expect(transport.positionSeconds).toBeLessThanOrEqual(expected + 0.02)
       }
       song.setLoopRange(0, 2) // 0–4 s
       transport.play()
@@ -579,7 +619,10 @@ describe('useTransportStore', () => {
       expect(data().every((d) => d[0] === 0xfa || d[0] === 0xf8)).toBe(true)
       expect(out.sent.some((s) => s[0][0] === 0xf8)).toBe(false)
       transport.stop()
-      expect(sync.sent.at(-1)).toEqual([[0xfc], 1000])
+      // Stop follows the last message already handed to either output (a clock pulse's note-off
+      // at 1109.375 ms), so no tick trails after it.
+      expect(sync.sent.at(-1)).toEqual([[0xfc], 1109.375])
+      expect(Math.max(...ticks())).toBeLessThan(1109.375)
       const count = sync.sent.length
       transport.stop()
       await vi.advanceTimersByTimeAsync(500)
@@ -592,17 +635,83 @@ describe('useTransportStore', () => {
       transport.play()
       await vi.advanceTimersByTimeAsync(600)
       transport.pause()
-      expect(sync.sent.at(-1)).toEqual([[0xfc], 600])
+      // The pause lands on the last event handed to the outputs, at 718.75 ms.
+      expect(sync.sent.at(-1)).toEqual([[0xfc], 718.75])
       const before = sync.sent.length
       transport.resume()
-      // 0.6 s at 120 BPM is 1.2 quarter notes: 4.8 MIDI beats, rounded to 5.
+      // 0.71875 s at 120 BPM is 5.75 MIDI beats (sixteenths), between two of them. The pointer
+      // names the next one, beat 6 at 0.75 s, and Continue waits until a millisecond before the
+      // tick that falls on it (31.25 ms on), so the receiver comes in exactly in place.
       expect(sync.sent.slice(before, before + 2)).toEqual([
-        [[0xf2, 5, 0], 600],
-        [[0xfb], 600],
+        [[0xf2, 6, 0], 600],
+        [[0xfb], 630.25],
       ])
-      // The ticks pick up with the first one at or after the cursor (the 29th, at 604.17 ms).
-      expect(sync.sent[before + 2]![0]).toEqual([0xf8])
-      expect(sync.sent[before + 2]![1]).toBeCloseTo((29 * 1000) / 48, 6)
+      await vi.advanceTimersByTimeAsync(100)
+      const after = sync.sent.slice(before + 2).filter((s) => s[0][0] === 0xf8).map((s) => s[1]!)
+      // The ticks pick up with the first one after the pause point (the 36th overall, 10.42 ms
+      // on); the next but one is the 37th, on beat 6, right after the Continue.
+      expect(after[0]).toBeCloseTo(600 + (35 * 1000) / 48 - 718.75, 6)
+      expect(after[1]).toBeCloseTo(631.25, 6)
+      expect(after.filter((at) => at > 630.25 && at < 631.25)).toEqual([])
+    })
+
+    it('resumes with Continue straight away when the pause point is on a sixteenth', async () => {
+      const transport = useTransportStore()
+      transport.seek(1.25) // 2.5 quarter notes: MIDI beat 10
+      transport.play()
+      expect(sync.sent.slice(0, 3)).toEqual([
+        [[0xf2, 10, 0], 0],
+        [[0xfb], 0],
+        [[0xf8], 0],
+      ])
+    })
+
+    it('holds Stop back behind a Continue that is still on its way', async () => {
+      const transport = useTransportStore()
+      transport.seek(0.51) // just past beat 4: Continue waits for beat 5, at 0.625 s
+      transport.play()
+      expect(sync.sent.slice(0, 2).map((s) => s[0])).toEqual([[0xf2, 5, 0], [0xfb]])
+      expect(sync.sent[0]![1]).toBe(0)
+      expect(sync.sent[1]![1]).toBeCloseTo(114, 6)
+      await vi.advanceTimersByTimeAsync(10)
+      transport.pause()
+      const stop = sync.sent.at(-1)!
+      expect(stop[0]).toEqual([0xfc])
+      // After the Continue, or the receiver would start up on its own once we have stopped.
+      expect(stop[1]).toBeGreaterThan(sync.sent[1]![1]!)
+      // A restart is held back the same way.
+      transport.seek(0.51)
+      transport.play()
+      await vi.advanceTimersByTimeAsync(10)
+      const mark = sync.sent.length
+      const pending = sync.sent.filter((s) => s[0][0] === 0xfb).at(-1)![1]!
+      transport.seek(1.01)
+      const restart = sync.sent.slice(mark, mark + 3)
+      expect(restart.map((s) => s[0])).toEqual([[0xfc], [0xf2, 9, 0], [0xfb]])
+      expect(restart[0]![1]).toBeGreaterThan(pending)
+      expect(restart[2]![1]).toBeGreaterThanOrEqual(restart[0]![1]!)
+    })
+
+    it('keeps a clock follower in step with the song through a tempo change while playing', async () => {
+      const song = useSongStore()
+      const transport = useTransportStore()
+      transport.play()
+      await vi.advanceTimersByTimeAsync(3000)
+      song.updateSection(song.song.sections[0]!.id, { tempo: 90 })
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(2000)
+      await vi.advanceTimersByTimeAsync(16)
+      // A receiver counts 24 ticks to the quarter note from the Start; that count has to agree
+      // with where the song is, in quarter notes at its new tempo.
+      const now = Date.now()
+      const counted = ticks().filter((at) => at <= now).length / 24
+      const quarters = transport.positionSeconds * (90 / 60)
+      expect(Math.abs(counted - quarters)).toBeLessThan(0.08)
+      // And the ticks never bunch up or leave a hole at the change.
+      const t = ticks()
+      const gaps = t.slice(1).map((at, i) => at - t[i]!)
+      expect(Math.min(...gaps)).toBeGreaterThan(20.8)
+      expect(Math.max(...gaps)).toBeLessThan(27.8)
     })
 
     it('restarts the sync after the queued ticks on reset and on seek while playing', async () => {
@@ -654,9 +763,14 @@ describe('useTransportStore', () => {
       expect(sync.sent).toEqual([])
       midi.selectSyncOutput('sync')
       await nextTick()
-      // The running pass is stopped and restarted in place: 0.5 s is 1 quarter note, 4 MIDI beats.
-      expect(data().slice(0, 4)).toEqual([[0xfc], [0xf2, 4, 0], [0xfb], [0xf8]])
+      // The running pass is stopped and restarted in place, where the events already handed to
+      // the output end (0.609 s, between MIDI beats 4 and 5): the receiver comes in on beat 5.
+      expect(data().slice(0, 3)).toEqual([[0xfc], [0xf2, 5, 0], [0xfb]])
+      expect(sync.sent[0]![1]).toBe(609.375)
+      expect(sync.sent[2]![1]).toBeCloseTo(624, 6)
       await vi.advanceTimersByTimeAsync(500)
+      // The first tick is the one on beat 5, a millisecond after the Continue.
+      expect(ticks()[0]).toBeCloseTo(625, 6)
       expect(ticks().length).toBeGreaterThan(20)
       expect(transport.playing).toBe(true)
       midi.selectSyncOutput(null)

@@ -8,8 +8,11 @@ import {
   locateStep,
   loopRangeSeconds,
   quarterNotesAt,
+  remapSeconds,
   resolveSwings,
   resolveTempos,
+  sameTiming,
+  secondsAtQuarterNotes,
   stepDurationSeconds,
   stepOffsetSeconds,
   stepStartTime,
@@ -234,5 +237,81 @@ describe('quarterNotesAt', () => {
     expect(quarterNotesAt(tl, -1)).toBe(0)
     expect(quarterNotesAt(tl, 99)).toBeCloseTo(5.5)
     expect(quarterNotesAt([], 5)).toBe(0)
+  })
+})
+
+describe('secondsAtQuarterNotes', () => {
+  const tl = buildTimeline({
+    sections: [
+      createSection({ id: 'a', tempo: 120, bars: 1 }), // 2 s: 4 quarter notes
+      createSection({ id: 'b', tempo: 60, bars: 1, timeSignature: { beats: 3, unit: 8 } }), // 1.5 s, 1.5 quarter notes
+    ],
+  })
+
+  it('is the inverse of quarterNotesAt', () => {
+    expect(secondsAtQuarterNotes(tl, 0)).toBe(0)
+    expect(secondsAtQuarterNotes(tl, 2)).toBe(1)
+    expect(secondsAtQuarterNotes(tl, 4)).toBe(2)
+    expect(secondsAtQuarterNotes(tl, 4.25)).toBeCloseTo(2.25)
+    expect(secondsAtQuarterNotes(tl, 5.5)).toBeCloseTo(3.5)
+    for (const seconds of [0.3, 1.7, 2.2, 3.4]) {
+      expect(secondsAtQuarterNotes(tl, quarterNotesAt(tl, seconds))).toBeCloseTo(seconds, 9)
+    }
+  })
+
+  it('has no answer past the end of the song', () => {
+    expect(secondsAtQuarterNotes(tl, 5.75)).toBeNull()
+    expect(secondsAtQuarterNotes([], 1)).toBeNull()
+  })
+})
+
+describe('remapSeconds', () => {
+  const sections = () => [
+    createSection({ id: 'a', tempo: 120, bars: 1 }), // 2 s
+    createSection({ id: 'b', tempo: 120, bars: 2 }), // 4 s
+  ]
+  const before = buildTimeline({ sections: sections() })
+
+  it('keeps the place in the music through a tempo change', () => {
+    const edited = sections()
+    edited[1]!.tempo = 60
+    const after = buildTimeline({ sections: edited })
+    // 1 s into section b is two quarter notes in: 2 s in at 60 BPM.
+    expect(remapSeconds(before, after, 3)).toBeCloseTo(4)
+    // Section a is untouched.
+    expect(remapSeconds(before, after, 1.5)).toBeCloseTo(1.5)
+    // The boundary belongs to the section that starts there.
+    expect(remapSeconds(before, after, 2)).toBe(2)
+  })
+
+  it('follows a section that moved because an earlier one changed', () => {
+    const edited = sections()
+    edited[0]!.bars = 3 // a is 6 s now, so b starts 4 s later
+    edited[0]!.tempo = 60 // and at half the speed: 12 s
+    const after = buildTimeline({ sections: edited })
+    expect(remapSeconds(before, after, 3)).toBeCloseTo(13)
+    expect(remapSeconds(before, after, 0.5)).toBeCloseTo(1)
+  })
+
+  it('lands on the end of a section that got shorter, and keeps the time when the section is gone', () => {
+    const shorter = sections()
+    shorter[1]!.bars = 1
+    expect(remapSeconds(before, buildTimeline({ sections: shorter }), 5.5)).toBeCloseTo(4)
+    const gone = buildTimeline({ sections: [sections()[0]!] })
+    expect(remapSeconds(before, gone, 1.5)).toBe(1.5)
+    expect(remapSeconds(before, gone, 3)).toBe(2)
+    expect(remapSeconds([], before, 3)).toBe(3)
+  })
+})
+
+describe('sameTiming', () => {
+  it('tells a retimed song from one that only changed in other ways', () => {
+    const a = createSection({ id: 'a', tempo: 120, bars: 1 })
+    const tl = buildTimeline({ sections: [a] })
+    expect(sameTiming(tl, buildTimeline({ sections: [{ ...a, swing: 66, steps: { x: [1] } }] }))).toBe(true)
+    expect(sameTiming(tl, buildTimeline({ sections: [{ ...a, tempo: 121 }] }))).toBe(false)
+    expect(sameTiming(tl, buildTimeline({ sections: [{ ...a, bars: 2 }] }))).toBe(false)
+    expect(sameTiming(tl, buildTimeline({ sections: [{ ...a, id: 'z' }] }))).toBe(false)
+    expect(sameTiming(tl, buildTimeline({ sections: [a, { ...a, id: 'b' }] }))).toBe(false)
   })
 })

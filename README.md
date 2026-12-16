@@ -20,7 +20,10 @@ backend, and songs autosave to local storage.
   gear that follows MIDI clock: Timing Clock at 24 pulses per quarter note while
   the song plays, Start when playback begins at the top of the song, Song
   Position Pointer followed by Continue when it resumes or jumps anywhere else,
-  and Stop when it pauses or stops. Nothing else is sent to it, and it can be
+  and Stop when it pauses or stops. The pointer counts whole sixteenth notes, so
+  from a point between two of them it names the next one and Continue is held
+  back until just before the clock tick that falls on it: the follower comes in
+  exactly in place, not up to a 32nd note off. Nothing else is sent to it, and it can be
   the same port as the module's. The choice is remembered. See
   [Syncing a DAW or other MIDI gear](#syncing-a-daw-or-other-midi-gear).
 - **Up to 62 channels** on the module's 64 outputs. Each channel maps to an
@@ -137,7 +140,11 @@ backend, and songs autosave to local storage.
   next one, so the module sees every one of them as a fresh trigger.
 - **Sample-accurate-ish timing**: a look-ahead scheduler hands messages to the
   MIDI port with explicit timestamps, so JavaScript timer jitter never reaches
-  the module. Edits while playing are picked up live.
+  the module. Its wake-ups run off a Web Worker, so playback keeps time when
+  the tab is in the background, where browsers slow a page's own timers down.
+  Edits while playing are picked up live, and one that changes the timing (a
+  tempo, a section's length) carries on from the same beat, so the clocks stay
+  even and synced gear stays in step with the song.
 - **Autosave.** Every edit made in the GUI is written to the browser's local
   storage a moment later and restored on the next visit; the Song panel shows
   when the last save happened and warns if storage is full or disabled.
@@ -157,7 +164,9 @@ backend, and songs autosave to local storage.
   the clock or play gate off the panel, and is remembered across reloads.
 - **Transport.** Play, pause where the cursor is, resume from there, reset the
   cursor to the start (playback keeps going if it was running), stop, loop and
-  panic. Space = play/pause, Esc = panic. The cursor can also be placed by
+  panic. Messages are handed to the MIDI port up to 120 ms ahead and cannot be
+  taken back, so a pause or stop takes effect where those end: the play gate
+  drops and the cursor rests there, and resuming repeats and skips nothing. Space = play/pause, Esc = panic. The cursor can also be placed by
   clicking a section header or a bar number in the grid (see above).
 - **Loop points.** The Loop strip under the bar numbers sets a range of bars to
   listen to on their own: click a bar to loop just that bar (click it again to clear the loop), drag

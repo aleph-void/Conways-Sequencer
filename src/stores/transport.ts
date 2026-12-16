@@ -1,10 +1,20 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { compileSong, windowEvents } from '../core/compile'
-import { CONTINUE, START, STOP, isRealTime, noteOff, noteOn, songPositionPointer } from '../core/midi'
+import { CONTINUE, MIDI_BEATS_PER_QUARTER, START, STOP, isRealTime, noteOff, noteOn, songPositionPointer } from '../core/midi'
 import { Scheduler } from '../core/scheduler'
 import { clamp, type LoopRange } from '../core/song'
-import { locate, quarterNotesAt, stepStartTime, type Position } from '../core/timing'
+import {
+  locate,
+  quarterNotesAt,
+  remapSeconds,
+  sameTiming,
+  secondsAtQuarterNotes,
+  stepStartTime,
+  type Position,
+  type SectionTiming,
+} from '../core/timing'
+import { createWorkerTimers } from '../core/workerTimer'
 import { useMidiStore } from './midi'
 import { useSongStore } from './song'
 
@@ -28,6 +38,11 @@ function sameRange(a: LoopRange | null, b: LoopRange | null): boolean {
  * Pointer + Continue go out whenever a pass begins (play, resume, reset, seek, loop points that
  * moved), and Stop whenever playback halts. Positions are those of the whole song, so a DAW
  * lands on the same bar as the cursor even when only the loop range plays.
+ *
+ * Messages already handed to an output cannot be taken back, and the scheduler hands them over
+ * a little ahead of time. So pausing and stopping take effect where those end (a fraction of a
+ * second on): the play gate drops and Stop goes out there, and the cursor rests there, so the
+ * outputs, the sync and the cursor agree and resuming neither repeats nor skips anything.
  */
 export const useTransportStore = defineStore('transport', () => {
   const songStore = useSongStore()
@@ -62,18 +77,21 @@ export const useTransportStore = defineStore('transport', () => {
     midi.send(noteOn(midiChannel, playGateNote, velocity), now())
   }
 
-  function releaseGate() {
+  function releaseGate(at = now()) {
     if (!gateOff) return
-    midi.send(gateOff, now())
+    midi.send(gateOff, at)
     gateOff = null
   }
+
+  // The scheduler's wake-ups run off a worker, so playback keeps time in a background tab.
+  const timers = createWorkerTimers()
 
   const scheduler = new Scheduler({
     // Gates and the x16 clock go to the module; MIDI clock ticks go to the sync output.
     send: (data, at) => (isRealTime(data) ? midi.sendSync(data, at) : midi.send(data, at)),
     now,
-    setTimeout: (fn, ms) => setTimeout(fn, ms),
-    clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
     // The scheduler stops by itself when a non-looping song (or loop range) reaches its end.
     onStop: () => halt(loopStart.value),
   })
@@ -90,6 +108,9 @@ export const useTransportStore = defineStore('transport', () => {
   let loadedStart = 0
   let loadedDuration = 0
   let loadedRange: LoopRange | null = null
+  let loadedTimeline: SectionTiming[] = []
+  /** When the last Continue handed to the sync output takes effect (ms); it may still be to come. */
+  let continueAt = Number.NEGATIVE_INFINITY
 
   function pump() {
     if (!scheduler.isRunning) return
@@ -105,14 +126,42 @@ export const useTransportStore = defineStore('transport', () => {
   /**
    * Tell the sync output where playback is about to go: Start when it is the top of the song,
    * otherwise Song Position Pointer then Continue, so a DAW picks up at the same bar.
+   *
+   * The pass begins `songSeconds` into the song at `passAt`; the messages go out at `syncAt`
+   * (the same moment, unless an earlier Continue is still on its way). Song Position Pointer
+   * counts whole sixteenth notes, and a receiver takes the first clock tick after Continue to be
+   * that position. So from a point between two sixteenths (a pause can land anywhere) the
+   * pointer names the next one and Continue is held back until just before the tick that falls
+   * on it: the receiver sits out the ticks in between and comes in exactly in place.
    */
-  function syncStart(songSeconds: number, at: number) {
-    if (songSeconds <= 0) {
-      midi.sendSync([START], at)
-    } else {
-      midi.sendSync(songPositionPointer(quarterNotesAt(songStore.timeline, songSeconds)), at)
-      midi.sendSync([CONTINUE], at)
+  function syncStart(songSeconds: number, passAt: number, syncAt: number) {
+    const from = songSeconds + (syncAt - passAt) / 1000
+    if (from <= 0) {
+      midi.sendSync([START], syncAt)
+      continueAt = Number.NEGATIVE_INFINITY
+      return
     }
+    const timeline = songStore.timeline
+    const beats = quarterNotesAt(timeline, from) * MIDI_BEATS_PER_QUARTER
+    let pointer = Math.round(beats)
+    let at = syncAt
+    if (Math.abs(beats - pointer) > 1e-6) {
+      const boundary = secondsAtQuarterNotes(timeline, Math.ceil(beats) / MIDI_BEATS_PER_QUARTER)
+      // Only when playback gets there in one go: not past the end of what plays.
+      if (boundary !== null && boundary <= loadedStart + loadedDuration + 1e-9) {
+        pointer = Math.ceil(beats)
+        // A millisecond ahead of the tick, so the two cannot change places on the way out.
+        at = Math.max(syncAt, passAt + (boundary - songSeconds) * 1000 - 1)
+      }
+    }
+    midi.sendSync(songPositionPointer(pointer / MIDI_BEATS_PER_QUARTER), syncAt)
+    midi.sendSync([CONTINUE], at)
+    continueAt = at
+  }
+
+  /** When a sync message can go out: `at`, or right after a Continue that is still on its way. */
+  function afterContinue(at: number): number {
+    return Math.max(at, continueAt + 1)
   }
 
   /**
@@ -123,27 +172,42 @@ export const useTransportStore = defineStore('transport', () => {
    */
   function start(offset: number) {
     const at = scheduler.queuedUntil()
-    if (scheduler.isRunning) midi.sendSync([STOP], at)
-    syncStart(loadedStart + offset, at)
+    const syncAt = afterContinue(at)
+    if (scheduler.isRunning) midi.sendSync([STOP], syncAt)
+    syncStart(loadedStart + offset, at, syncAt)
     scheduler.start(offset)
   }
 
   /**
    * Hand the song, or the window of it between the loop points, to the scheduler. While
-   * playing, an edit is picked up seamlessly; loop points that moved restart playback inside
-   * the new range instead, carrying on from the same place when the cursor is still inside it.
+   * playing, an edit is picked up seamlessly, and one that changes the timing (a tempo, a
+   * section's length) carries on from the same place in the music rather than the same number
+   * of seconds in, so the cursor stays on its beat and gear counting the clocks stays in step.
+   * Loop points that moved restart playback inside the new range instead, carrying on from the
+   * same place when the cursor is still inside it.
    */
   function reload() {
     const compiled = compileSong(songStore.song, { syncClock: midi.isSyncConnected })
     const range = songStore.loopSeconds
     const nextRange = songStore.song.settings.loopRange
     const moved = playing.value && !sameRange(loadedRange, nextRange)
-    const was = moved ? loadedStart + scheduler.position() : 0
+    const was = moved ? loadedStart + scheduler.queuedPosition() : 0
+    const oldStart = loadedStart
+    const oldDuration = loadedDuration
+    const oldTimeline = loadedTimeline
     loadedStart = range?.start ?? 0
     loadedDuration = range ? range.end - range.start : compiled.duration
     loadedRange = nextRange ? { ...nextRange } : null
+    loadedTimeline = compiled.timeline
     const events = range ? windowEvents(compiled.events, range.start, range.end) : compiled.events
-    scheduler.load(events, loadedDuration, songStore.song.settings.loop)
+    const retimed =
+      playing.value &&
+      !moved &&
+      !(oldStart === loadedStart && oldDuration === loadedDuration && sameTiming(oldTimeline, loadedTimeline))
+    const remap = retimed
+      ? (seconds: number) => remapSeconds(oldTimeline, loadedTimeline, oldStart + seconds) - loadedStart
+      : undefined
+    scheduler.load(events, loadedDuration, songStore.song.settings.loop, remap)
     if (moved && scheduler.isRunning) {
       const from = was - loadedStart
       start(from > 0 && from < loadedDuration ? from : 0)
@@ -154,9 +218,11 @@ export const useTransportStore = defineStore('transport', () => {
   /** Stop the scheduler, the gate and the sync, leaving the cursor at `at` (stopped at the start, paused past it). */
   function halt(at: number) {
     const wasPlaying = playing.value
+    // Where the events already handed to the outputs end: the gate and the sync stop there too.
+    const when = scheduler.queuedUntil()
     scheduler.stop(false)
-    releaseGate()
-    if (wasPlaying) midi.sendSync([STOP], now())
+    releaseGate(when)
+    if (wasPlaying) midi.sendSync([STOP], afterContinue(when))
     stopFrames()
     playing.value = false
     positionSeconds.value = at
@@ -181,14 +247,17 @@ export const useTransportStore = defineStore('transport', () => {
       pump()
     } else {
       releaseGate()
-      midi.sendSync([STOP], now())
+      midi.sendSync([STOP], afterContinue(now()))
     }
   }
 
-  /** Stop where the cursor is, so `resume()` carries on from the same step. */
+  /**
+   * Stop where playback gets to once the events already handed to the outputs have played, so
+   * `resume()` carries on from exactly there.
+   */
   function pause() {
     if (!playing.value) return
-    halt(loadedStart + scheduler.position())
+    halt(loadedStart + scheduler.queuedPosition())
   }
 
   /** Continue from the paused position (or start from the top when stopped). */
@@ -276,7 +345,7 @@ export const useTransportStore = defineStore('transport', () => {
     (id) => {
       if (!playing.value) return
       reload()
-      if (id) start(scheduler.position())
+      if (id) start(scheduler.queuedPosition())
     },
   )
 

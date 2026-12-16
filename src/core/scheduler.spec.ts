@@ -257,6 +257,75 @@ describe('Scheduler', () => {
     })
   })
 
+  it('never sends an event twice over a reload, whatever the clock reads', () => {
+    // Working a sent event's song time back out of its timestamp loses the last bits of the
+    // float, which used to land just before the event and send it again.
+    const tick = (time: number): MidiEvent => ({ time, kind: 'clock', note: -1, data: [0xf8] })
+    const period = 60 / 133 / 24
+    const events = Array.from({ length: 96 }, (_, i) => tick(i * period))
+    const duration = 96 * period
+    for (let run = 0; run < 50; run++) {
+      sent = []
+      vi.setSystemTime(1000 + run * 137)
+      let offset = run * 0.731
+      const s = new Scheduler({
+        send: (data, at) => sent.push({ data, at }),
+        now: () => Date.now() + offset,
+        setTimeout: (fn, ms) => setTimeout(fn, ms),
+        clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      })
+      s.load(events, duration, true)
+      s.start()
+      for (let i = 0; i < 40; i++) {
+        vi.advanceTimersByTime(173)
+        offset += 0.3
+        s.load([...events], duration, true)
+      }
+      s.stop()
+      const at = sent.map((e) => e.at)
+      for (let i = 1; i < at.length; i++) expect(at[i]! - at[i - 1]!).toBeGreaterThan(period * 500)
+    }
+  })
+
+  it('carries on from the same place in the music when a reload comes with a remap', () => {
+    // A clock every 0.1 s over 4 s; then the same music at half speed: every 0.2 s over 8 s.
+    const pulses = (period: number) => Array.from({ length: 40 }, (_, i) => ev(i * period, i % 2 ? 'off' : 'on'))
+    scheduler.load(pulses(0.1), 4, true)
+    scheduler.start()
+    vi.advanceTimersByTime(1000)
+    // Sent so far: everything up to 1.1 s (the 100 ms look-ahead), the 12th pulse.
+    expect(sent).toHaveLength(12)
+    scheduler.load(pulses(0.2), 8, true, (seconds) => seconds * 2)
+    // The join is the last pulse sent: 1.1 s of the old material, 2.2 s of the new, at 1100 ms.
+    // The cursor is 100 ms short of it.
+    expect(scheduler.position()).toBeCloseTo(2.1, 6)
+    vi.advanceTimersByTime(1000)
+    // The 13th pulse follows one new period later; none is repeated and none is left out.
+    expect(sent.slice(11, 15).map((s) => Math.round(s.at))).toEqual([1100, 1300, 1500, 1700])
+    expect(sent.slice(11, 15).map((s) => s.data[0])).toEqual([0x80, 0x90, 0x80, 0x90])
+  })
+
+  it('does not replay the song from the top when reloaded before anything was sent', () => {
+    scheduler.load([ev(0, 'on'), ev(0.1, 'off'), ev(1, 'on'), ev(1.1, 'off'), ev(3, 'on'), ev(3.1, 'off')], 4, true)
+    scheduler.start(2) // nothing lies within the look-ahead of 2 s
+    expect(sent).toEqual([])
+    scheduler.load([ev(0, 'on'), ev(0.1, 'off'), ev(1, 'on'), ev(1.1, 'off'), ev(3, 'on'), ev(3.2, 'off')], 4, true)
+    vi.advanceTimersByTime(1300)
+    expect(sent.map((s) => Math.round(s.at))).toEqual([1000, 1200])
+  })
+
+  it('reports the position the queued events run to', () => {
+    scheduler.load([ev(0, 'on'), ev(0.09, 'off'), ev(5, 'on'), ev(5.5, 'off')], 10, false)
+    expect(scheduler.queuedPosition()).toBe(0)
+    scheduler.start()
+    // The note-off at 90 ms is already out: stopping takes effect there.
+    expect(scheduler.position()).toBe(0)
+    expect(scheduler.queuedPosition()).toBeCloseTo(0.09, 9)
+    vi.advanceTimersByTime(200)
+    // Nothing is queued ahead any more, so it is simply the position.
+    expect(scheduler.queuedPosition()).toBeCloseTo(0.2, 9)
+  })
+
   it('reports when the next message can go out', () => {
     expect(scheduler.queuedUntil()).toBe(0)
     scheduler.load([ev(0.09, 'on', 41), ev(5, 'off', 41)], 10, false)

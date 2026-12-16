@@ -9,7 +9,7 @@
  * Both are pure, so the view is just a rendering of their results.
  */
 import { CLOCK_NOTE } from './midi'
-import { MIN_GAP_SECONDS, barSeconds, clockPeriod, clockPulseWidth } from './compile'
+import { MIN_GAP_SECONDS, barSeconds, clockPeriod, clockPulseWidth, gateLength } from './compile'
 import { cellDivision, isChannelSilenced, isStepOn, type Song } from './song'
 import { locate, stepOffsetSeconds, type SectionTiming } from './timing'
 
@@ -122,10 +122,10 @@ export function highNotes(
     const division = cellDivision(section, channel.id, step)
     let timeToDrop: number
     if (division > 1) {
-      // The step's gates take turns: each drops MIN_GAP_SECONDS before the next one starts.
+      // The step's gates take turns: each drops before the next one starts (see `gateLength`).
       const share = (stepEnd - stepStart) / division
       const slot = Math.min(division - 1, Math.floor((positionSeconds - stepStart) / share))
-      timeToDrop = stepStart + (slot + 1) * share - positionSeconds
+      timeToDrop = stepStart + slot * share + gateLength(share) - positionSeconds + MIN_GAP_SECONDS
     } else {
       // A run holds through the next step unless that one is off or divided (it starts afresh).
       const lastOfRun =

@@ -106,14 +106,22 @@ export function compileSong(song: Song, options: CompileOptions = {}): CompiledS
  * When a gate goes high, in seconds from song start, and for how long: from the start of its
  * first step to the start of the step after its last, swing included, and for a divided step
  * the slot's equal share of that. It drops MIN_GAP_SECONDS before the next step (or slot) so
- * a gate starting there is seen as a fresh note-on.
+ * a gate starting there is seen as a fresh note-on, and stays high for at least MIN_GAP_SECONDS
+ * where it can. A slot too short for that (a fast ratchet at an extreme tempo) is split evenly
+ * instead, so a gate is always down again before the next one on its note goes up.
  */
 function gateSeconds(timing: SectionTiming, gate: Gate): { start: number; length: number } {
   const stepStart = timing.startTime + stepOffsetSeconds(timing, gate.start)
   const stepEnd = timing.startTime + stepOffsetSeconds(timing, gate.end + 1)
   const share = (stepEnd - stepStart) / gate.division
   const start = stepStart + gate.slot * share
-  return { start, length: Math.max(MIN_GAP_SECONDS, share - MIN_GAP_SECONDS) }
+  return { start, length: gateLength(share) }
+}
+
+/** How long a gate stays high in a stretch of `share` seconds it has to itself (see `gateSeconds`). */
+export function gateLength(share: number): number {
+  const length = Math.max(MIN_GAP_SECONDS, share - MIN_GAP_SECONDS)
+  return length < share ? length : share / 2
 }
 
 /**
