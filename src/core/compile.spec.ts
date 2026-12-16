@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { MIN_GAP_SECONDS, NO_NOTE, compileSong, midiClockPeriod, windowEvents, type MidiEvent } from './compile'
 import { CLOCK_NOTE, TIMING_CLOCK } from './midi'
-import { createChannel, createSection, createSong, type Song } from './song'
+import { createChannel, createSection, createSong, type Song, type TimeSignatureUnit } from './song'
 
 /** The drawn gates only: the clock is checked by its own tests below. */
 function gates(events: readonly MidiEvent[]): MidiEvent[] {
@@ -216,7 +216,7 @@ describe('compileSong', () => {
   })
 
   describe('x16 clock', () => {
-    it('pulses note 98 sixteen times per beat with a half-period width', () => {
+    it('pulses note 98 sixteen times per quarter note with a half-period width', () => {
       const { events } = compileSong(song()) // 1 bar of 4/4 at 120 BPM: 4 beats of 0.5 s
       const pulses = clock(events)
       expect(pulses).toHaveLength(2 * 16 * 4)
@@ -230,17 +230,57 @@ describe('compileSong', () => {
       expect(pulses.every((p) => p.note === CLOCK_NOTE)).toBe(true)
     })
 
-    it('follows each section\'s tempo and time signature', () => {
+    it('follows each section\'s tempo, counting quarter notes whatever the time signature', () => {
       const s = song()
       s.sections = [
         createSection({ id: 's1', tempo: 60, timeSignature: { beats: 3, unit: 4 }, bars: 1 }), // 3 beats of 1 s
-        createSection({ id: 's2', tempo: 120, timeSignature: { beats: 6, unit: 8 }, bars: 1, subdivision: 2 }), // 6 beats of 0.25 s
+        createSection({ id: 's2', tempo: 120, timeSignature: { beats: 6, unit: 8 }, bars: 1, subdivision: 2 }), // 6 eighths of 0.25 s: 3 quarter notes of 0.5 s
       ]
       const pulses = clock(compileSong(s).events).filter((e) => e.kind === 'on')
-      expect(pulses).toHaveLength(16 * 3 + 16 * 6)
+      expect(pulses).toHaveLength(16 * 3 + 16 * 3)
       expect(pulses[1]!.time).toBeCloseTo(1 / 16)
       expect(pulses[48]!.time).toBeCloseTo(3)
-      expect(pulses[49]!.time).toBeCloseTo(3 + 0.25 / 16)
+      expect(pulses[49]!.time).toBeCloseTo(3 + 0.5 / 16)
+      // The last pulse starts one period before the end of the song (4.5 s).
+      expect(pulses.at(-1)!.time).toBeCloseTo(4.5 - 0.5 / 16)
+    })
+
+    it('runs at the section tempo in 7/8: 16 pulses per quarter note, not per eighth', () => {
+      // One bar of 7/8 at 166 BPM is 3.5 quarter notes. A clock follower set to 16 pulses per
+      // beat must read 166 BPM, so the pulses are 60/166/16 s apart: 56 of them, not 112.
+      const s = song()
+      s.sections = [createSection({ id: 's1', tempo: 166, timeSignature: { beats: 7, unit: 8 }, bars: 1, subdivision: 2 })]
+      const { events, duration } = compileSong(s)
+      const period = 60 / 166 / 16
+      const ons = clock(events).filter((e) => e.kind === 'on')
+      expect(ons).toHaveLength(56)
+      ons.forEach((on, i) => expect(on.time).toBeCloseTo(i * period, 9))
+      // The pulses fill the bar exactly, so the clock stays even when the section repeats.
+      expect(duration).toBeCloseTo(56 * period, 9)
+    })
+
+    it.each<[TimeSignatureUnit, number]>([
+      [2, 32],
+      [4, 16],
+      [8, 8],
+      [16, 4],
+    ])('gives a beat of x/%i %i pulses, whatever the steps per beat', (unit, perBeat) => {
+      for (const subdivision of [1, 3, 4] as const) {
+        const s = song()
+        s.sections = [
+          createSection({ id: 's1', tempo: 90, timeSignature: { beats: 5, unit }, bars: 2, subdivision }),
+          createSection({ id: 's2', tempo: 150, timeSignature: { beats: 3, unit }, bars: 1, subdivision }),
+        ]
+        const { events, timeline } = compileSong(s)
+        const ons = clock(events).filter((e) => e.kind === 'on')
+        expect(ons).toHaveLength((5 * 2 + 3) * perBeat)
+        // Continuous across the boundary: the first pulse of the second section is on its start,
+        // one first-section period after the pulse before it.
+        const first = 5 * 2 * perBeat
+        expect(ons[first]!.time).toBeCloseTo(timeline[1]!.startTime, 9)
+        expect(ons[first]!.time - ons[first - 1]!.time).toBeCloseTo(60 / 90 / 16, 9)
+        expect(ons[first + 1]!.time - ons[first]!.time).toBeCloseTo(60 / 150 / 16, 9)
+      }
     })
 
     it('keeps every pulse off before the next one starts at the fastest tempo', () => {

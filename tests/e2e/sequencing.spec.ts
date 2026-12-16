@@ -331,7 +331,7 @@ test.describe('playback', () => {
     await expect(page.getByTestId('play')).toContainText('Pause')
     await expect(page.getByTestId('section-readout')).toContainText('A · bar 1')
 
-    // Wait until a full beat of the clock (16 pulses) plus the start of the next has gone out, and the
+    // Wait until a full quarter note of the clock (16 pulses) plus the start of the next has gone out, and the
     // second step's gate (which ends at 623 ms) has been handed over too.
     const clockOns = (log: MidiLogEntry[]) => log.filter((e) => e.data[0] === 0x90 && e.data[1] === 98)
     await expect
@@ -358,7 +358,7 @@ test.describe('playback', () => {
     expect(gates[1]!.timestamp).toBeDefined()
     expect(gates[3]!.timestamp! - gates[1]!.timestamp!).toBeCloseTo(500, -1)
 
-    // The x16 clock (note 98) pulses 16 times per 500 ms beat, each pulse followed by its note-off.
+    // The x16 clock (note 98) pulses 16 times per 500 ms quarter note, each pulse followed by its note-off.
     const clock = log.filter((e) => e.data[1] === 98)
     expect(clock[0]!.data).toEqual([0x90, 98, 100])
     expect(clock[1]!.data).toEqual([0x80, 98, 0])
