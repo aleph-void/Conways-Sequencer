@@ -65,6 +65,29 @@ describe('compileSong', () => {
     for (let i = 0; i < 16; i += 2) expect(events[i + 1]!.time - events[i]!.time).toBeCloseTo(MIN_GAP_SECONDS, 9)
   })
 
+  it('drops every gate of a ratchet before the next one rises, even when a slot is under 2 ms', () => {
+    // 400 BPM in 4/16 with 8 steps per beat, swung and divided in 8: slots of 0.3 to 0.9 ms,
+    // too short to hold a gate for MIN_GAP_SECONDS. A gate held that long anyway dropped after
+    // the next one had risen, cutting it off.
+    const s = song()
+    s.sections = [
+      createSection({
+        id: 's1',
+        tempo: 400,
+        bars: 1,
+        subdivision: 8,
+        swing: 75,
+        timeSignature: { beats: 4, unit: 16 },
+        steps: { c0: [0, 1, 2] },
+        divisions: { c0: { 0: 8, 1: 8, 2: 8 } },
+      }),
+    ]
+    const events = gates(compileSong(s).events)
+    expect(events).toHaveLength(48)
+    events.forEach((e, i) => expect(e.kind).toBe(i % 2 ? 'off' : 'on'))
+    for (let i = 1; i < events.length; i++) expect(events[i]!.time).toBeGreaterThan(events[i - 1]!.time)
+  })
+
   it('produces only the clock for an empty grid', () => {
     const c = compileSong(song())
     expect(gates(c.events)).toEqual([])

@@ -10,12 +10,12 @@ iteration was built against, with what shipped and what is left.
 | --- | --- |
 | Client-side only | Vite + Vue 3 + Pinia, static build, no backend. Songs autosave to a `localStorage` library browsed from a slide-out drawer, export/import as JSON. |
 | Select the MIDI output in the GUI | `navigator.requestMIDIAccess({ sysex: false })`; outputs listed in a `<select>`, choice persisted, `statechange` tracked for hot-plug. |
-| MIDI sync output | A second, optional output in `stores/midi.ts` (`syncOutputId`, `sendSync`, persisted under its own key, never auto-selected) picked in `MidiPanel.vue`. With one selected the transport compiles MIDI clock ticks (`compileSong(song, { syncClock: true })`: `kind: 'clock'`, 24 per quarter note per `MIDI_CLOCKS_PER_QUARTER`, following each section's tempo, never swung) into the same event list as the gates, so they share the scheduler's timeline and loop with it; the transport routes real-time messages (`isRealTime`) to the sync output and everything else to the module. `transport.start()` sends Start from the top of the song or Song Position Pointer (`quarterNotesAt` of the whole-song position) + Continue, stamped at `Scheduler.queuedUntil()` so a receiver counts exactly the new pass's ticks; `halt()` and `panic()` send Stop. |
+| MIDI sync output | A second, optional output in `stores/midi.ts` (`syncOutputId`, `sendSync`, persisted under its own key, never auto-selected) picked in `MidiPanel.vue`. With one selected the transport compiles MIDI clock ticks (`compileSong(song, { syncClock: true })`: `kind: 'clock'`, 24 per quarter note per `MIDI_CLOCKS_PER_QUARTER`, following each section's tempo, never swung) into the same event list as the gates, so they share the scheduler's timeline and loop with it; the transport routes real-time messages (`isRealTime`) to the sync output and everything else to the module. `transport.start()` sends Start from the top of the song or Song Position Pointer (`quarterNotesAt` of the whole-song position) + Continue, stamped at `Scheduler.queuedUntil()` so a receiver counts exactly the new pass's ticks; `halt()` and `panic()` send Stop. Song Position Pointer counts whole sixteenths, so from a point between two the pointer names the next one and Continue is stamped 1 ms before the tick that falls on it (`secondsAtQuarterNotes`); a Stop or restart that comes before that Continue has gone out is stamped after it (`afterContinue`). |
 | Up to 62 channels | Hard cap `MAX_CHANNELS = 62`. A channel = one module output (shown 1-based). MIDI note = `baseNote + output`. The last two outputs are reserved for the x16 clock and the play gate. |
 | x16 clock | `CLOCK_NOTE = 98` is pulsed `CLOCK_PULSES_PER_QUARTER = 16` times per quarter note while playing, compiled into the event list alongside the gates so it follows every section's tempo. Like tempo and the MIDI clock it counts quarter notes, so the rate is the same in every time signature (a beat of x/8 gets 8 pulses). Half-period pulses, never below the 2 ms retrigger gap. Independent of the base note; mute and solo do not affect it. |
 | Play gate | `settings.playGateNote` (default `DEFAULT_PLAY_GATE_NOTE = 99`, the module's 64th output) goes note-on when playback starts or resumes and note-off when it pauses or stops (manual stop, end of a non-looping song, or panic). Independent of the base note. |
 | Measure trigger | Optional `settings.measureTriggerNote` (`null` = none, the default). When set, `compileSong` pulses that note at the start of every bar of every section (`pushMeasureTrigger`), so it follows time signature and tempo changes; pulse width matches an x16 clock pulse; mute, solo and swing do not affect it. Shown in the module view and released by panic. |
-| Transport | `stores/transport.ts` has three states: stopped (cursor at 0), playing, paused (cursor kept, gate low). Pause stops the scheduler where it is; resume restarts it from the cursor and re-raises any gate that spans the resume point; reset returns the cursor to 0 and keeps playing if it was playing. |
+| Transport | `stores/transport.ts` has three states: stopped (cursor at 0), playing, paused (cursor kept, gate low). Pause and stop take effect where the events already handed to the output end (`Scheduler.queuedUntil()` / `queuedPosition()`, up to the look-ahead on): the scheduler's note-offs, the play gate's and Stop are stamped there and a paused cursor rests there, so resume repeats and skips nothing. Resume restarts the scheduler from the cursor and re-raises any gate that spans the resume point; reset returns the cursor to 0 and keeps playing if it was playing. |
 | Loop points | `settings.loopRange` is a range of bars on the whole-song bar axis (`{ start, end }`, end exclusive, null for the whole song), saved with the song and clamped whenever the song loses bars. The transport feeds the scheduler just that window of the compiled song (`windowEvents` in `core/compile.ts` cuts the event list and re-raises/releases gates at the edges), so the scheduler itself knows nothing about loop points; "the start" becomes the range start and the Loop setting decides whether the range repeats. The grid's loop strip (one cell per bar: click, drag, Shift to extend, keyboard, tap) edits it. |
 | Channel = binary on/off of a MIDI note → gate | Note-on at the start of an on-step, note-off at the next off-step: a gate is held for the whole step, and consecutive on-steps form one long gate. |
 | Divided cells (ratchets) | `Section.divisions` maps channel id → step → 2..8. `gatesOf` in `core/song.ts` turns a channel's on-steps into gates: runs of plain steps, and a divided step's own gates (it never joins a run); `gateSeconds` in `core/compile.ts` gives each gate an equal share of its (swung) step, dropping 2 ms before the next. The grid's cell context menu (`SequencerGrid.vue`, right-click, Menu key or Shift+F10) sets it for one cell or, on a cell inside the selected block, for every gate in the block (`divideRange` in `core/clipboard.ts`). Blocks and bar clips carry divisions alongside their rows. |
@@ -50,6 +50,7 @@ src/
     midi.ts        message builders (notes, sync: clock/Start/Stop/Continue/Song Position), output→note mapping, note names
     compile.ts     Song → sorted MidiEvent[] (the "render" step), MIDI clock ticks on request
     scheduler.ts   look-ahead scheduler: hands events to the port with timestamps
+    workerTimer.ts timers that run off a Web Worker, so they keep time in a background tab
     module.ts      the module's panel: output layout and which notes are high at a position
     serialization.ts  JSON export/import with validation + clamping
     library.ts     the song library in localStorage: index + one key per song
@@ -73,10 +74,22 @@ Design choices worth knowing:
 - **Compile, then schedule.** The whole song is compiled to a flat, time-sorted
   event list (pure function, deterministic, trivially testable). The scheduler
   only walks that list. Live edits recompile and swap the list without
-  re-sending events that already went out and without hanging notes.
+  re-sending events that already went out and without hanging notes: the
+  scheduler remembers the last event it sent in song time (working it back out
+  of the timestamp loses float precision and can send it twice). An edit that
+  changes the timing comes with a remap (`remapSeconds`: the same quarter note
+  of the same section), and playback is re-anchored where the queued events
+  end, so the place in the music, the x16 clock's phase and a MIDI clock
+  follower's tick count all carry over.
+- **Short gates never overlap.** A gate holds for at least 2 ms and drops 2 ms
+  before the next (`gateLength`); a ratchet slot too short for both is split
+  evenly instead.
 - **Timestamps, not timers.** `MIDIOutput.send(data, timestamp)` with a 120 ms
   look-ahead and a 25 ms wake-up, the standard Web Audio "tale of two clocks"
-  approach. Timer jitter affects only how early a message is queued.
+  approach. Timer jitter affects only how early a message is queued. The
+  wake-ups come from a Web Worker (`core/workerTimer.ts`, falling back to the
+  page's timers), because a hidden tab's own timers are throttled to about one
+  a second, far past the look-ahead.
 - **One key per song.** The library index (`conways-sequencer:library`) holds
   the open song's id and a small entry per song (name, counts, timestamps) for
   the browser to list; each song's JSON lives under `conways-sequencer:song:<id>`,

@@ -155,6 +155,47 @@ export function quarterNotesAt(timeline: readonly SectionTiming[], seconds: numb
   return quarters
 }
 
+/**
+ * Seconds from song start to the point `quarters` quarter notes in: the inverse of
+ * `quarterNotesAt`. Null when the song is not that long.
+ */
+export function secondsAtQuarterNotes(timeline: readonly SectionTiming[], quarters: number): number | null {
+  const EPS = 1e-9
+  let passed = 0
+  for (const t of timeline) {
+    const inSection = t.duration * (t.tempo / 60)
+    if (quarters <= passed + inSection + EPS) return t.startTime + Math.min(t.duration, Math.max(0, quarters - passed) * (60 / t.tempo))
+    passed += inSection
+  }
+  return null
+}
+
+/**
+ * Where a point of the old timeline lies in a new one after the song was edited: the same
+ * number of quarter notes into the same section, so a change of tempo (or of anything before
+ * the section) leaves the place in the music where it was. A point past the end of a section
+ * that got shorter lands on its end, and one in a section that is gone keeps its time in
+ * seconds, as far as the new song reaches.
+ */
+export function remapSeconds(from: readonly SectionTiming[], to: readonly SectionTiming[], seconds: number): number {
+  const old = from.find((t) => seconds < t.startTime + t.duration) ?? from[from.length - 1]
+  const next = old ? to.find((t) => t.sectionId === old.sectionId) : undefined
+  if (!old || !next) return clamp(seconds, 0, totalDuration(to))
+  const quarters = Math.max(0, seconds - old.startTime) * (old.tempo / 60)
+  return next.startTime + Math.min(next.duration, quarters * (60 / next.tempo))
+}
+
+/** Whether two timelines put every section at the same time and tempo, so positions carry over as they are. */
+export function sameTiming(a: readonly SectionTiming[], b: readonly SectionTiming[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((t, i) => {
+      const o = b[i]!
+      return t.sectionId === o.sectionId && t.startTime === o.startTime && t.duration === o.duration && t.tempo === o.tempo
+    })
+  )
+}
+
 export interface TimeRange {
   /** Seconds from song start. */
   start: number
