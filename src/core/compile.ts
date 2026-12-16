@@ -1,6 +1,6 @@
 import {
   CLOCK_NOTE,
-  CLOCK_PULSES_PER_BEAT,
+  CLOCK_PULSES_PER_QUARTER,
   MIDI_CLOCKS_PER_QUARTER,
   TIMING_CLOCK,
   noteOff,
@@ -55,8 +55,9 @@ export const MIN_GAP_SECONDS = 0.002
  * `swingDelay` in core/timing.ts): a swung step starts late and the step before it holds on
  * until it does, so the gates stay back to back.
  *
- * On top of the drawn gates, the x16 clock on CLOCK_NOTE pulses CLOCK_PULSES_PER_BEAT times
- * per beat of every section, following each section's tempo and time signature. Mute and
+ * On top of the drawn gates, the x16 clock on CLOCK_NOTE pulses CLOCK_PULSES_PER_QUARTER times
+ * per quarter note for the length of every section, following each section's tempo whatever
+ * its time signature and steps per beat. Mute and
  * solo never touch it, and neither does swing: like a DAW's MIDI clock it stays straight, so
  * gear following it keeps time while the gates shuffle around it.
  *
@@ -163,17 +164,22 @@ export function windowEvents(events: readonly MidiEvent[], start: number, end: n
 }
 
 /**
- * Emit the clock pulses for one section: CLOCK_PULSES_PER_BEAT evenly spaced note-on/off pairs
- * per beat. A pulse is high for half its period (a 50 % duty cycle), but never shorter than
- * MIN_GAP_SECONDS and always off before the next pulse starts.
+ * Emit the clock pulses for one section: CLOCK_PULSES_PER_QUARTER evenly spaced note-on/off
+ * pairs per quarter note, for the section's whole length. Tempo is quarter notes per minute, so
+ * the rate depends on the tempo alone: a beat of x/8 gets half as many pulses as a beat of x/4.
+ * A section is a whole number of pulses long for units 2, 4, 8 and 16 (the count is rounded in
+ * case it is not), so the clock runs on unbroken into the next section. A pulse is high for half
+ * its period (a 50 % duty cycle), but never shorter than MIN_GAP_SECONDS and always off before
+ * the next pulse starts.
  */
 function pushClock(events: MidiEvent[], timing: SectionTiming, section: Section, midiChannel: number, velocity: number) {
-  const beats = section.timeSignature.beats * section.bars
-  const period = clockPeriod(timing, section)
+  const quarters = section.timeSignature.beats * section.bars * (4 / section.timeSignature.unit)
+  const pulses = Math.round(quarters * CLOCK_PULSES_PER_QUARTER)
+  const period = clockPeriod(timing)
   const width = clockPulseWidth(period)
   const on = noteOn(midiChannel, CLOCK_NOTE, velocity)
   const off = noteOff(midiChannel, CLOCK_NOTE)
-  for (let pulse = 0; pulse < beats * CLOCK_PULSES_PER_BEAT; pulse++) {
+  for (let pulse = 0; pulse < pulses; pulse++) {
     const start = timing.startTime + pulse * period
     events.push({ time: start, kind: 'on', note: CLOCK_NOTE, data: on })
     events.push({ time: start + width, kind: 'off', note: CLOCK_NOTE, data: off })
@@ -194,7 +200,7 @@ function pushMeasureTrigger(
   velocity: number,
   note: number,
 ) {
-  const width = clockPulseWidth(clockPeriod(timing, section))
+  const width = clockPulseWidth(clockPeriod(timing))
   const on = noteOn(midiChannel, note, velocity)
   const off = noteOff(midiChannel, note)
   for (let bar = 0; bar < section.bars; bar++) {
@@ -212,8 +218,8 @@ export function barSeconds(timing: Pick<SectionTiming, 'stepDuration' | 'stepsPe
 /**
  * Emit the MIDI clock for one section: a Timing Clock tick MIDI_CLOCKS_PER_QUARTER times per
  * quarter note at the section's tempo. As the MIDI spec has it, the rate follows the quarter
- * note whatever the time signature (a beat of x/8 gets half as many ticks), unlike the module's
- * x16 clock, which follows the beat. Like that clock it is never swung.
+ * note whatever the time signature (a beat of x/8 gets half as many ticks), just like the
+ * module's x16 clock. Like that clock it is never swung.
  */
 function pushSyncClock(events: MidiEvent[], timing: SectionTiming) {
   const period = midiClockPeriod(timing.tempo)
@@ -229,9 +235,12 @@ export function midiClockPeriod(tempo: number): number {
   return 60 / tempo / MIDI_CLOCKS_PER_QUARTER
 }
 
-/** Seconds from one clock pulse to the next in a section: a beat split CLOCK_PULSES_PER_BEAT ways. */
-export function clockPeriod(timing: Pick<SectionTiming, 'stepDuration'>, section: Pick<Section, 'subdivision'>): number {
-  return (timing.stepDuration * section.subdivision) / CLOCK_PULSES_PER_BEAT
+/**
+ * Seconds from one x16 clock pulse to the next in a section: a quarter note at the section's
+ * tempo split CLOCK_PULSES_PER_QUARTER ways, whatever its time signature and steps per beat.
+ */
+export function clockPeriod(timing: Pick<SectionTiming, 'tempo'>): number {
+  return 60 / timing.tempo / CLOCK_PULSES_PER_QUARTER
 }
 
 /** How long a clock pulse of the given period stays high (see `pushClock`). */

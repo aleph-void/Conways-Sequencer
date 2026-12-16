@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CLOCK_NOTE, CLOCK_PULSES_PER_BEAT, noteName } from '../core/midi'
+import { CLOCK_NOTE, CLOCK_PULSES_PER_QUARTER, noteName } from '../core/midi'
 import { outputForNote } from '../core/module'
 import { MAX_CHANNELS } from '../core/song'
 import { numberFrom as num } from '../dom'
@@ -95,8 +95,8 @@ function setMeasureTrigger(event: Event) {
       Output 1 = {{ noteName(settings.baseNote) }} ({{ settings.baseNote }}), output {{ MAX_CHANNELS }} =
       {{ noteName(settings.baseNote + MAX_CHANNELS - 1) }} ({{ settings.baseNote + MAX_CHANNELS - 1 }}). A gate stays
       high for every step it is drawn on and only drops at the next empty step. While the song is playing, the
-      x{{ CLOCK_PULSES_PER_BEAT }} clock on {{ noteName(CLOCK_NOTE) }} ({{ CLOCK_NOTE }}) pulses
-      {{ CLOCK_PULSES_PER_BEAT }} times per beat and the play gate on {{ noteName(settings.playGateNote) }}
+      x{{ CLOCK_PULSES_PER_QUARTER }} clock on {{ noteName(CLOCK_NOTE) }} ({{ CLOCK_NOTE }}) pulses
+      {{ CLOCK_PULSES_PER_QUARTER }} times per quarter note and the play gate on {{ noteName(settings.playGateNote) }}
       ({{ settings.playGateNote }}) is held high; it drops when the song pauses or stops. The module's 64th output is
       note {{ settings.baseNote + MAX_CHANNELS + 1 }}.
       <template v-if="settings.measureTriggerNote !== null">

@@ -56,7 +56,7 @@ describe('useTransportStore', () => {
     expect(out.sent.at(-1)).toEqual([[0x80, 99, 0], 600])
   })
 
-  it('pulses the x16 clock on note 98 sixteen times per beat while playing', async () => {
+  it('pulses the x16 clock on note 98 sixteen times per quarter note while playing', async () => {
     const transport = useTransportStore()
     transport.play()
     await vi.advanceTimersByTimeAsync(1000)

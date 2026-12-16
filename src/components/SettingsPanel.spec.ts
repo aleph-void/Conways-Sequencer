@@ -20,7 +20,7 @@ describe('SettingsPanel', () => {
     expect(store.song.settings).toMatchObject({ midiChannel: 10, baseNote: 48, velocity: 127 })
     expect(wrapper.text()).toContain('Output 1 = C3 (48)')
     expect(wrapper.text()).toContain('output 62 = C#8 (109)')
-    expect(wrapper.text()).toContain('x16 clock on D7 (98)')
+    expect(wrapper.text()).toContain('x16 clock on D7 (98) pulses 16 times per quarter note')
     expect(wrapper.text()).toContain('play gate on D#7 (99)')
     await wrapper.get('[data-testid="play-gate-note"]').setValue('100')
     expect(store.song.settings.playGateNote).toBe(100)

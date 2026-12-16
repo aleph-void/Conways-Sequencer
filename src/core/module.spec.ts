@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MIN_GAP_SECONDS } from './compile'
+import { MIN_GAP_SECONDS, compileSong } from './compile'
 import { CLOCK_NOTE } from './midi'
 import { MODULE_COLUMNS, MODULE_OUTPUTS, MODULE_ROWS, highNotes, moduleLayout, outputForNote } from './module'
 import { createSong, type Song } from './song'
@@ -190,6 +190,21 @@ describe('highNotes', () => {
     // The clock runs at B's 62.5 ms period: 8.3 s is 50 ms in, past the 31.25 ms width.
     expect(highNotes(s, t, 8.3, true).has(CLOCK_NOTE)).toBe(false)
     expect(highNotes(s, t, 8.26, true).has(CLOCK_NOTE)).toBe(true)
+  })
+
+  it('runs the clock per quarter note in x/8, matching what is compiled', () => {
+    const s = songWithGate([])
+    s.sections[0] = { ...s.sections[0]!, tempo: 120, bars: 1, timeSignature: { beats: 7, unit: 8 }, subdivision: 2 }
+    const t = buildTimeline(s)
+    // 120 BPM: a quarter note is 500 ms, so a pulse every 31.25 ms (not every 15.625 ms per eighth).
+    const at = (sec: number) => highNotes(s, t, sec, true).has(CLOCK_NOTE)
+    expect(at(0.01)).toBe(true)
+    expect(at(0.02)).toBe(false) // past the 15.625 ms width, before the next pulse
+    expect(at(0.03125 + 0.001)).toBe(true)
+    // Every compiled pulse lands where the module view shows the clock going high.
+    const ons = compileSong(s).events.filter((e) => e.note === CLOCK_NOTE && e.kind === 'on')
+    expect(ons).toHaveLength(56)
+    for (const on of ons) expect(at(on.time + 1e-6)).toBe(true)
   })
 
   it('skips a channel whose note lies beyond MIDI under an extreme base note', () => {

@@ -11,12 +11,13 @@ export const CC_ALL_NOTES_OFF = 123
  */
 export { DEFAULT_PLAY_GATE_NOTE }
 /**
- * Fixed note for the x16 clock: pulsed CLOCK_PULSES_PER_BEAT times per beat for as long as
- * the song is playing, so the module gets a steady clock next to the sequenced gates.
+ * Fixed note for the x16 clock: pulsed CLOCK_PULSES_PER_QUARTER times per quarter note for as
+ * long as the song is playing, so the module gets a steady clock next to the sequenced gates.
+ * Like tempo (and the MIDI clock) it counts quarter notes, whatever the time signature.
  * Independent of the base note setting.
  */
 export const CLOCK_NOTE = 98
-export const CLOCK_PULSES_PER_BEAT = 16
+export const CLOCK_PULSES_PER_QUARTER = 16
 
 /**
  * System messages for the sync output, which lets a DAW or other MIDI gear follow the transport:

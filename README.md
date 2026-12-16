@@ -26,9 +26,10 @@ backend, and songs autosave to local storage.
 - **Up to 62 channels** on the module's 64 outputs. Each channel maps to an
   output number (1–62), which becomes MIDI note `baseNote + output - 1`
   (output 1 = C2 / note 36 by default, as the module expects).
-- **x16 clock.** MIDI note 98 is pulsed 16 times per beat (note-on then note-off,
-  50 % duty cycle) for as long as the song is playing, following each section's
-  tempo and time signature, so one module output can clock other gear.
+- **x16 clock.** MIDI note 98 is pulsed 16 times per quarter note (note-on then
+  note-off, 50 % duty cycle) for as long as the song is playing, following each
+  section's tempo whatever its time signature, so one module output can clock
+  other gear.
 - **Measure trigger (optional).** Set a measure trigger note in the module
   settings and that note is pulsed at the start of every bar while the song
   plays, so one module output can reset or advance other gear on the bar line.
@@ -218,7 +219,7 @@ last two on the panel:
 | 63 (penultimate)     | 98        | x16 clock      | **CLK** CV input       |
 | 64 (last)            | 99        | Play gate      | **RUN** CV input       |
 
-Output 63 pulses 16 times per beat while the song plays and acts as Pam's
+Output 63 pulses 16 times per quarter note while the song plays and acts as Pam's
 external clock. Output 64 is held high for as long as the song plays and
 released when it pauses or stops, so Pam's runs and stops with the transport.
 
@@ -234,19 +235,20 @@ In Pam's main settings (press and hold the encoder):
 | Setting                 | Value    | Why                                              |
 | ----------------------- | -------- | ------------------------------------------------ |
 | **Clock mode**          | **CV**   | Pam's follows the clock on its CLK input         |
-| **CV clock divisions**  | **16**   | The clock is 16 pulses per beat (sixteenths)     |
+| **CV clock divisions**  | **16**   | The clock is 16 pulses per quarter note          |
 | **RUN MODE**            | **RUN**  | The RUN input starts and stops Pam's as a gate   |
 
-With the clock divisions set to 16, Pam's reads sixteen pulses as one beat, so
-its BPM, divisions and multiplications line up with the tempo set in each
-section of the song, including tempo changes between sections. With RUN MODE
+With the clock divisions set to 16, Pam's reads sixteen pulses as one beat, and
+the clock sends sixteen per quarter note, so the BPM Pam's displays matches the
+section's tempo in every time signature (a section at 166 BPM reads 166 whether
+it is in 4/4, 7/8 or 3/2), and its divisions and multiplications line up with
+it, including through tempo changes between sections. With RUN MODE
 set to RUN, Pam's starts when the play gate goes high and stops when it goes
 low, so pressing Play, Pause or Stop in the sequencer does the same on Pam's;
 any other RUN MODE (such as RESET) will not follow the transport.
 
 Set Pam's internal BPM aside: in CV clock mode the displayed tempo follows the
-incoming clock, and the sequencer decides it from the section's tempo and time
-signature.
+incoming clock, and the sequencer decides it from the section's tempo alone.
 
 ## Syncing a DAW or other MIDI gear
 
@@ -259,8 +261,9 @@ clock (in a DAW, enable sync or "slave to MIDI clock" on that input).
 While the song plays, the sync output gets a MIDI Timing Clock tick 24 times per
 quarter note, following each section's tempo, including tempo changes between
 sections. As the MIDI specification has it, the rate follows the quarter note
-whatever the time signature (a beat of x/8 gets 12 ticks), unlike the module's
-x16 clock, which follows the beat. Swing never touches it. The transport
+whatever the time signature (a beat of x/8 gets 12 ticks), just like the
+module's x16 clock, which pulses 16 times per quarter note. Swing never touches
+it. The transport
 messages follow the sequencer's:
 
 | Sequencer                                   | Sync output sends                        |

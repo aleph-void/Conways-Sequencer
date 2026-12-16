@@ -82,7 +82,7 @@ export function moduleLayout(song: Song): ModuleLayout {
 
 /**
  * The notes that are high `positionSeconds` into the song while it is `playing`: the play
- * gate, the x16 clock during the high half of its pulse, and every unsilenced channel whose
+ * gate, the x16 clock (16 pulses per quarter note) during the high half of its pulse, and every unsilenced channel whose
  * step under the cursor is on. Nothing is high while stopped or paused, when every gate has
  * been released. Mirrors what `compileSong` sends, including a gate dropping MIN_GAP_SECONDS
  * before the step after its run, and the gates of a divided step taking turns inside it.
@@ -103,7 +103,7 @@ export function highNotes(
   const section = pos ? song.sections[pos.sectionIndex] : undefined
   if (!pos || !timing || !section) return notes
 
-  const period = clockPeriod(timing, section)
+  const period = clockPeriod(timing)
   const phase = (positionSeconds - timing.startTime) % period
   if (phase < clockPulseWidth(period)) notes.add(CLOCK_NOTE)
   // The measure trigger pulses once at the start of each bar, as wide as a clock pulse.
