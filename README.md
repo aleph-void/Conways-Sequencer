@@ -121,8 +121,8 @@ backend, and songs autosave to local storage.
   as is typing a new song name. The loop points are left out, so clicking
   around the loop strip never buries an edit; they stay where they are when an
   edit is undone. The history holds the last 200 edits of the open song and is
-  cleared when another song is opened. In a text field the keys are the
-  field's own.
+  cleared when another song is opened. While you are typing in a text field
+  the keys are the field's own; drawing on the grid leaves the field.
 - **Place the cursor** by clicking a section header or a bar number: the cursor
   goes to the step under the pointer (Enter/Space on a focused header puts it at
   the header's start). While playing, playback jumps there and carries on; while

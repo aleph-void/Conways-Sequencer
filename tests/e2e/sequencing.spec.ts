@@ -30,6 +30,19 @@ test.describe('sections', () => {
 })
 
 test.describe('drawing gates', () => {
+  test('undoes a gate drawn right after editing a field', async ({ midiPage: page }) => {
+    const cell = page.getByTestId('cell-0-0-1')
+    await page.getByTestId('section-tempo').fill('90')
+    await cell.click()
+    await expect(cell).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('Control+z')
+    await expect(cell).toHaveAttribute('aria-checked', 'false')
+    // The tempo was committed as a step of its own.
+    await expect(page.getByTestId('grid-section-0')).toContainText('90 BPM')
+    await page.keyboard.press('Control+z')
+    await expect(page.getByTestId('grid-section-0')).toContainText('120 BPM')
+  })
+
   test('reorders sections by dragging their handles and duplicates them', async ({ midiPage: page }) => {
     const rows = page.getByTestId('sections-table').locator('tbody tr')
     await page.getByTestId('add-section').click()

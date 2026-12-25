@@ -4,7 +4,7 @@ import { rangeContains } from '../core/clipboard'
 import { trackHue } from '../core/colors'
 import { MAX_CHANNELS, MAX_DIVISION, MIN_DIVISION, clamp, isChannelSilenced, type Section } from '../core/song'
 import { useFullscreen } from '../composables/useFullscreen'
-import { isTextField } from '../dom'
+import { hasOwnUndo, isTextField, leaveField } from '../dom'
 import { useEditorStore } from '../stores/editor'
 import { useSongStore } from '../stores/song'
 import { useTransportStore } from '../stores/transport'
@@ -149,6 +149,7 @@ function loopBegin(globalBar: number, event: PointerEvent) {
   lastPointerType = event.pointerType || 'mouse'
   if (lastPointerType === 'touch' || event.button !== 0) return
   event.preventDefault()
+  leaveField()
   const sweep = event.shiftKey ? 0 : fillDirection(event)
   if (sweep) {
     store.sweepLoopRange(globalBar, sweep)
@@ -328,12 +329,15 @@ const pasteBarsTitle = computed(() => {
 /**
  * Keyboard shortcuts anywhere outside a text field: Ctrl/Cmd+C, X, V and Delete for the
  * block; the same with Shift for the selected bars; Ctrl/Cmd+Z to undo, and Ctrl/Cmd+Shift+Z
- * or Ctrl+Y to redo. (In a text field the keys are the field's own.)
+ * or Ctrl+Y to redo. (In a text field the keys are the field's own; a menu or checkbox has
+ * no undo, so there Undo and Redo still work.)
  */
 function onKey(event: KeyboardEvent) {
-  if (event.defaultPrevented || isTextField(event.target)) return
+  if (event.defaultPrevented) return
   const modifier = (event.ctrlKey || event.metaKey) && !event.altKey
   const key = event.key.toLowerCase()
+  const history = modifier && (key === 'z' || (key === 'y' && !event.shiftKey))
+  if (history ? hasOwnUndo(event.target) : isTextField(event.target)) return
   const erase = !modifier && !event.altKey && (event.key === 'Delete' || event.key === 'Backspace')
   let handled = false
   if (modifier && key === 'z') {
@@ -379,6 +383,7 @@ function begin(
   lastPointerType = event.pointerType || 'mouse'
   if (lastPointerType === 'touch' || event.button !== 0) return
   event.preventDefault()
+  leaveField()
   if (event.shiftKey) {
     selectingCells.value = true
     editor.selectCell({ channel: channelIndex, step: globalStep })
