@@ -51,6 +51,33 @@ describe('SectionsPanel', () => {
     expect(store.song.sections[0]!.tempo).toBeNull()
   })
 
+  it('keeps inheriting swing until given a different value', async () => {
+    const store = useSongStore()
+    store.addSection()
+    const wrapper = mount(SectionsPanel, { attachTo: document.body })
+    const [first, second] = wrapper.findAll('[data-testid="section-swing"]')
+    const value = () => (second!.element as HTMLInputElement).value
+    await first!.setValue('66')
+
+    // Focus shows the inherited number to step from; leaving it alone changes nothing.
+    await second!.trigger('focus')
+    expect(value()).toBe('66')
+    await second!.trigger('blur')
+    expect(value()).toBe('')
+    expect(store.song.sections[1]!.swing).toBeNull()
+
+    await second!.setValue('70')
+    expect(store.song.sections[1]!.swing).toBe(70)
+    await second!.setValue('66') // what it would inherit
+    expect(store.song.sections[1]!.swing).toBeNull()
+    await first!.setValue('58')
+    expect(store.resolvedSwings).toEqual([58, 58])
+    // The first section has none before it, so its value is always its own.
+    await first!.setValue('50')
+    expect(store.song.sections[0]!.swing).toBe(50)
+    wrapper.unmount()
+  })
+
   it('edits swing and shows the inherited value', async () => {
     const store = useSongStore()
     store.addSection()

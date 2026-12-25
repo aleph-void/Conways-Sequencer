@@ -106,9 +106,45 @@ function onTempo(section: Section, event: Event) {
   store.updateSection(section.id, { tempo: raw === '' ? null : Number(raw) })
 }
 
-function onSwing(section: Section, event: Event) {
+// ---- swing ------------------------------------------------------------------
+// A section follows the swing of the one before it until it is given a different value, so
+// entering the value it would inherit anyway leaves it (or puts it back to) inheriting.
+//
+// While the field of an inheriting section has focus it holds the inherited number rather than
+// nothing, so the arrow keys and the stepper count from there: from an empty field the browser
+// counts from the minimum, which would drop the section to straight.
+
+/** The section whose swing field has focus. Not reactive: a render mid-step would undo the step. */
+let swingFocus: string | null = null
+
+function swingValue(section: Section, index: number): number | '' {
+  return section.swing ?? (swingFocus === section.id ? store.resolvedSwings[index]! : '')
+}
+
+function onSwing(section: Section, index: number, event: Event) {
   const raw = (event.target as HTMLInputElement).value.trim()
-  store.updateSection(section.id, { swing: raw === '' ? null : Number(raw) })
+  const swing = raw === '' ? null : Number(raw)
+  const inherits = index > 0 && swing === store.resolvedSwings[index - 1]
+  store.updateSection(section.id, { swing: inherits ? null : swing })
+}
+
+function onSwingFocus(section: Section, index: number, event: FocusEvent) {
+  swingFocus = section.id
+  if (section.swing !== null) return
+  const input = event.target as HTMLInputElement
+  input.value = `${store.resolvedSwings[index]}`
+  input.select()
+}
+
+/** A click puts the caret in the inherited number; select it, so typing replaces it. */
+function onSwingClick(section: Section, index: number, event: MouseEvent) {
+  const input = event.target as HTMLInputElement
+  if (section.swing === null && input.value === `${store.resolvedSwings[index]}`) input.select()
+}
+
+function onSwingBlur(section: Section, event: FocusEvent) {
+  swingFocus = null
+  ;(event.target as HTMLInputElement).value = `${section.swing ?? ''}`
 }
 
 function onBeats(section: Section, event: Event) {
@@ -257,7 +293,7 @@ function remove(section: Section) {
               :min="MIN_SWING"
               :max="MAX_SWING"
               step="1"
-              :value="section.swing ?? ''"
+              :value="swingValue(section, index)"
               :placeholder="`${store.resolvedSwings[index]}`"
               :title="
                 section.swing === null
@@ -267,7 +303,10 @@ function remove(section: Section) {
               class="swing"
               aria-label="Swing"
               data-testid="section-swing"
-              @change="onSwing(section, $event)"
+              @focus="onSwingFocus(section, index, $event)"
+              @click="onSwingClick(section, index, $event)"
+              @change="onSwing(section, index, $event)"
+              @blur="onSwingBlur(section, $event)"
             />
           </td>
           <td class="mono muted length">
