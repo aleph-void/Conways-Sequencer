@@ -19,6 +19,9 @@ export { DEFAULT_PLAY_GATE_NOTE }
 export const CLOCK_NOTE = 98
 export const CLOCK_PULSES_PER_QUARTER = 16
 
+/** How long (ms) the global reset note is held when the song stops: a trigger any gear can catch. */
+export const GLOBAL_RESET_PULSE_MS = 20
+
 /**
  * System messages for the sync output, which lets a DAW or other MIDI gear follow the transport:
  * Timing Clock ticks MIDI_CLOCKS_PER_QUARTER times per quarter note while the song plays, Start,
@@ -93,14 +96,15 @@ export function noteName(note: number): string {
 }
 
 /**
- * Every note-off the module could possibly need (outputs, the clock, the play gate and the
- * measure trigger when there is one), used for "panic" / stop.
+ * Every note-off the module could possibly need (outputs, the clock, the play gate, and the
+ * measure trigger and global reset when there are any), used for "panic" / stop.
  */
 export function allOutputsOff(
   channel: number,
   baseNote: number,
   playGateNote = DEFAULT_PLAY_GATE_NOTE,
   measureTriggerNote: number | null = null,
+  globalResetNote: number | null = null,
 ): number[][] {
   const messages: number[][] = []
   for (let output = 0; output < MAX_CHANNELS; output++) {
@@ -110,6 +114,7 @@ export function allOutputsOff(
   messages.push(noteOff(channel, CLOCK_NOTE))
   messages.push(noteOff(channel, playGateNote))
   if (measureTriggerNote !== null) messages.push(noteOff(channel, measureTriggerNote))
+  if (globalResetNote !== null) messages.push(noteOff(channel, globalResetNote))
   messages.push(allNotesOff(channel))
   return messages
 }

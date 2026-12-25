@@ -266,6 +266,34 @@ describe('SequencerGrid', () => {
       input.remove()
       wrapper.unmount()
     })
+
+    it('undoes from a menu or a checkbox, which have no undo of their own', () => {
+      const store = useSongStore()
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+      const checkbox = document.createElement('input')
+      checkbox.type = 'checkbox'
+      const before = store.song.settings.velocity
+      for (const field of [checkbox, document.createElement('select')]) {
+        store.updateSettings({ velocity: 50 })
+        document.body.appendChild(field)
+        expect(key({ key: 'z', ctrlKey: true }, field).defaultPrevented).toBe(true)
+        expect(store.song.settings.velocity).toBe(before)
+        field.remove()
+      }
+      wrapper.unmount()
+    })
+
+    it.each(['cell-0-0-1', 'loop-bar-0'])('takes focus off a text field when %s is pressed', async (id) => {
+      const wrapper = mount(SequencerGrid, { attachTo: document.body })
+      const input = document.createElement('input')
+      document.body.appendChild(input)
+      input.focus()
+      await pointer(wrapper.get(`[data-testid="${id}"]`), 'pointerdown', { button: 0, buttons: 1 })
+      expect(document.activeElement).not.toBe(input)
+      window.dispatchEvent(new Event('pointerup'))
+      input.remove()
+      wrapper.unmount()
+    })
   })
 
   describe('full screen', () => {

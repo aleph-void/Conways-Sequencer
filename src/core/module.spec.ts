@@ -244,3 +244,12 @@ describe('measure trigger on the module', () => {
     expect(highNotes(song, timeline, 0, false).has(96)).toBe(false)
   })
 })
+
+describe('global reset on the module', () => {
+  it('is on the panel only when set', () => {
+    const song = createSong()
+    expect(moduleLayout(song).outputs.flatMap((o) => o.sources).some((s) => s.role === 'reset')).toBe(false)
+    song.settings.globalResetNote = 97 // output 62
+    expect(moduleLayout(song).outputs[61]!.sources).toEqual([{ role: 'reset', name: 'Global reset', note: 97 }])
+  })
+})

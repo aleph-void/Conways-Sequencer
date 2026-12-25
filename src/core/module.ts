@@ -18,7 +18,7 @@ export const MODULE_OUTPUTS = 64
 export const MODULE_COLUMNS = 8
 export const MODULE_ROWS = MODULE_OUTPUTS / MODULE_COLUMNS
 
-export type OutputRole = 'channel' | 'clock' | 'play' | 'measure'
+export type OutputRole = 'channel' | 'clock' | 'play' | 'measure' | 'reset'
 
 /** Something in the song that drives a note: a channel, the x16 clock or the play gate. */
 export interface OutputSource {
@@ -54,7 +54,7 @@ export function outputForNote(note: number, baseNote: number): number | null {
 
 /** Map every channel, the clock and the play gate onto the module's 64 outputs. */
 export function moduleLayout(song: Song): ModuleLayout {
-  const { baseNote, playGateNote, measureTriggerNote } = song.settings
+  const { baseNote, playGateNote, measureTriggerNote, globalResetNote } = song.settings
   const sources: OutputSource[] = song.channels.map((channel, channelIndex) => ({
     role: 'channel',
     name: channel.name,
@@ -65,6 +65,7 @@ export function moduleLayout(song: Song): ModuleLayout {
   sources.push({ role: 'clock', name: 'x16 clock', note: CLOCK_NOTE })
   sources.push({ role: 'play', name: 'Play gate', note: playGateNote })
   if (measureTriggerNote !== null) sources.push({ role: 'measure', name: 'Measure trigger', note: measureTriggerNote })
+  if (globalResetNote !== null) sources.push({ role: 'reset', name: 'Global reset', note: globalResetNote })
 
   const outputs: ModuleOutput[] = Array.from({ length: MODULE_OUTPUTS }, (_, index) => ({
     index,
@@ -84,7 +85,7 @@ export function moduleLayout(song: Song): ModuleLayout {
  * The notes that are high `positionSeconds` into the song while it is `playing`: the play
  * gate, the x16 clock (16 pulses per quarter note) during the high half of its pulse, and every unsilenced channel whose
  * step under the cursor is on. Nothing is high while stopped or paused, when every gate has
- * been released. Mirrors what `compileSong` sends, including a gate dropping MIN_GAP_SECONDS
+ * been released (the global reset, a blip sent as the song stops, is not shown). Mirrors what `compileSong` sends, including a gate dropping MIN_GAP_SECONDS
  * before the step after its run, and the gates of a divided step taking turns inside it.
  */
 export function highNotes(

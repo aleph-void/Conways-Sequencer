@@ -30,6 +30,19 @@ test.describe('sections', () => {
 })
 
 test.describe('drawing gates', () => {
+  test('undoes a gate drawn right after editing a field', async ({ midiPage: page }) => {
+    const cell = page.getByTestId('cell-0-0-1')
+    await page.getByTestId('section-tempo').fill('90')
+    await cell.click()
+    await expect(cell).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('Control+z')
+    await expect(cell).toHaveAttribute('aria-checked', 'false')
+    // The tempo was committed as a step of its own.
+    await expect(page.getByTestId('grid-section-0')).toContainText('90 BPM')
+    await page.keyboard.press('Control+z')
+    await expect(page.getByTestId('grid-section-0')).toContainText('120 BPM')
+  })
+
   test('reorders sections by dragging their handles and duplicates them', async ({ midiPage: page }) => {
     const rows = page.getByTestId('sections-table').locator('tbody tr')
     await page.getByTestId('add-section').click()
@@ -548,6 +561,19 @@ test.describe('playback', () => {
     expect(flood[62]).toEqual([0x80, 98, 0])
     expect(flood[63]).toEqual([0x80, 99, 0])
     expect(flood[64]).toEqual([0xb0, 123, 0])
+  })
+
+  test('pulses the global reset note on stop but not on pause', async ({ midiPage: page }) => {
+    await enableMidi(page)
+    await page.getByTestId('global-reset-note').fill('97')
+    await page.getByTestId('global-reset-note').press('Tab')
+    const resets = async () => (await midiLog(page)).filter((m) => m.data[1] === 97).map((m) => m.data)
+    await page.getByTestId('play').click()
+    await page.getByTestId('play').click()
+    await expect(page.getByTestId('play')).toHaveAttribute('aria-pressed', 'false')
+    expect(await resets()).toEqual([])
+    await page.getByTestId('stop').click()
+    expect(await resets()).toEqual([[0x90, 97, 100], [0x80, 97, 0]])
   })
 
   test('uses the configured MIDI channel, base note and play gate note', async ({ midiPage: page }) => {

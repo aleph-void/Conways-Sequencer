@@ -33,6 +33,7 @@ function classes(output: ModuleOutput) {
     clock: role?.role === 'clock',
     play: role?.role === 'play',
     measure: role?.role === 'measure',
+    reset: role?.role === 'reset',
     shared: output.sources.length > 1,
     invalid: output.note < 0 || output.note > 127,
   }
@@ -94,6 +95,9 @@ function title(output: ModuleOutput) {
       <li><span class="key clock" aria-hidden="true" /> x16 clock (note 98)</li>
       <li v-if="song.song.settings.measureTriggerNote !== null">
         <span class="key measure" aria-hidden="true" /> measure trigger (note {{ song.song.settings.measureTriggerNote }})
+      </li>
+      <li v-if="song.song.settings.globalResetNote !== null">
+        <span class="key reset" aria-hidden="true" /> global reset (note {{ song.song.settings.globalResetNote }})
       </li>
     </ul>
     <p class="muted note">
@@ -216,6 +220,10 @@ function title(output: ModuleOutput) {
   --led: var(--danger);
 }
 
+.output.reset {
+  --led: var(--accent-light);
+}
+
 /* Assigned but low: a ring in the source's colour, so the mapping shows while editing. */
 .output.assigned {
   border-color: var(--led);
@@ -252,7 +260,7 @@ function title(output: ModuleOutput) {
   box-shadow: 0 0 6px #fff;
 }
 
-/* Two sources on one output (the clock, play gate or measure trigger colliding with a channel). */
+/* Two sources on one output (the clock, play gate, measure trigger or global reset colliding with a channel). */
 .output.shared {
   outline: 1px dashed var(--warn);
   outline-offset: 1px;
@@ -312,6 +320,11 @@ function title(output: ModuleOutput) {
 
 .key.measure {
   color: var(--danger);
+  background: currentColor;
+}
+
+.key.reset {
+  color: var(--accent-light);
   background: currentColor;
 }
 

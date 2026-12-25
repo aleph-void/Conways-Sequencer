@@ -40,6 +40,12 @@ backend, and songs autosave to local storage.
   through signature (and tempo) changes. It is off by default; leave the field
   empty for none. The note can be any of the module's outputs (an unused one,
   ideally: output N is note `baseNote + N - 1`).
+- **Global reset (optional).** Set a global reset note in the module settings and
+  that note is pulsed once (20 ms) whenever the song stops, so one module output
+  can send other gear back to its start. It fires on Stop (from playing or
+  paused), on Panic, and when a song that does not loop reaches its end; it does
+  not fire on Pause, because playback resumes mid-song from there. Like the
+  measure trigger it is off by default, and can be any of the module's outputs.
 - **Play gate.** A MIDI note is held on for as long as the song is playing and
   released when it pauses or stops, so one module output can act as a run/stop
   gate. It defaults to note 99, the module's 64th output (its 64 outputs follow
@@ -121,8 +127,8 @@ backend, and songs autosave to local storage.
   as is typing a new song name. The loop points are left out, so clicking
   around the loop strip never buries an edit; they stay where they are when an
   edit is undone. The history holds the last 200 edits of the open song and is
-  cleared when another song is opened. In a text field the keys are the
-  field's own.
+  cleared when another song is opened. While you are typing in a text field
+  the keys are the field's own; drawing on the grid leaves the field.
 - **Place the cursor** by clicking a section header or a bar number: the cursor
   goes to the step under the pointer (Enter/Space on a focused header puts it at
   the header's start). While playing, playback jumps there and carries on; while
@@ -377,6 +383,7 @@ import and out-of-range values are clamped; see `src/core/serialization.ts`.
   "settings": {
     "midiChannel": 1, "baseNote": 36, "velocity": 100, "playGateNote": 99, "loop": true,
     "measureTriggerNote": null,  // or a MIDI note (0–127) pulsed at the start of every bar
+    "globalResetNote": null,     // or a MIDI note (0–127) pulsed once whenever the song stops
     "loopRange": { "start": 4, "end": 8 }  // bars 5–8 of the whole song (0-based, end exclusive); null = whole song
   },
   "channels": [{ "id": "ch_1", "name": "Kick", "output": 0, "muted": false, "solo": false }],

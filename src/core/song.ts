@@ -113,6 +113,11 @@ export interface SongSettings {
    * plays, following each section's time signature, or `null` (the default) for none.
    */
   measureTriggerNote: number | null
+  /**
+   * Global reset: a MIDI note (0..127) pulsed once whenever the song stops (not when it
+   * pauses, since it then resumes mid-song), or `null` (the default) for none.
+   */
+  globalResetNote: number | null
   /** Whether playback repeats (the loop range when one is set, otherwise the whole song). */
   loop: boolean
   /** Loop points, or null to play the whole song. */
@@ -142,6 +147,7 @@ export function defaultSettings(): SongSettings {
     velocity: 100,
     playGateNote: DEFAULT_PLAY_GATE_NOTE,
     measureTriggerNote: null,
+    globalResetNote: null,
     loop: true,
     loopRange: null,
   }
