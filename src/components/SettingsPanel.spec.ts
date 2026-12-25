@@ -43,4 +43,18 @@ describe('SettingsPanel', () => {
     expect(store.song.settings.measureTriggerNote).toBeNull()
     expect(wrapper.text()).not.toContain('measure trigger on')
   })
+
+  it('sets and clears the optional global reset note', async () => {
+    const store = useSongStore()
+    const wrapper = mount(SettingsPanel)
+    const input = wrapper.get('[data-testid="global-reset-note"]')
+    expect((input.element as HTMLInputElement).value).toBe('')
+    await input.setValue('97')
+    expect(store.song.settings.globalResetNote).toBe(97)
+    expect(store.song.settings.measureTriggerNote).toBeNull()
+    expect(wrapper.text()).toContain('global reset on C#7 (97, output 62) pulses once whenever the song stops')
+    await input.setValue('')
+    expect(store.song.settings.globalResetNote).toBeNull()
+    expect(wrapper.text()).not.toContain('global reset on')
+  })
 })

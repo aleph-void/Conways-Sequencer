@@ -391,6 +391,58 @@ describe('useTransportStore', () => {
     expect(out.sent.at(-2)![0]).toEqual([0x80, 20, 0])
   })
 
+  describe('global reset', () => {
+    const NOTE = 20
+    const resets = () => out.sent.filter((s) => s[0][1] === NOTE && (s[0][0]! & 0xf0) !== 0xb0)
+
+    it('pulses once on stop, after the play gate has dropped', async () => {
+      useSongStore().updateSettings({ globalResetNote: NOTE })
+      const transport = useTransportStore()
+      transport.play()
+      await vi.advanceTimersByTimeAsync(600)
+      expect(resets()).toEqual([])
+      transport.stop()
+      const gateOff = out.sent.find((s) => s[0][0] === 0x80 && s[0][1] === 99)!
+      expect(out.sent.slice(-3)).toEqual([
+        gateOff,
+        [[0x90, NOTE, 100], gateOff[1]],
+        [[0x80, NOTE, 0], gateOff[1]! + 20],
+      ])
+      transport.stop() // already stopped
+      expect(resets()).toHaveLength(2)
+    })
+
+    it('does not fire on pause, but does on stopping from the pause', async () => {
+      useSongStore().updateSettings({ globalResetNote: NOTE })
+      const transport = useTransportStore()
+      transport.play()
+      await vi.advanceTimersByTimeAsync(600)
+      transport.pause()
+      expect(resets()).toEqual([])
+      transport.stop()
+      expect(resets().map((s) => s[0][0])).toEqual([0x90, 0x80])
+    })
+
+    it('fires once when a non-looping song reaches its end', async () => {
+      useSongStore().updateSettings({ globalResetNote: NOTE, loop: false })
+      useTransportStore().play()
+      await vi.advanceTimersByTimeAsync(8200)
+      expect(resets().map((s) => s[0][0])).toEqual([0x90, 0x80])
+    })
+
+    it('fires after the note-off flood on panic, and sends nothing when not set', () => {
+      const song = useSongStore()
+      const transport = useTransportStore()
+      transport.play()
+      transport.panic()
+      expect(resets()).toEqual([])
+      song.updateSettings({ globalResetNote: NOTE })
+      transport.play()
+      transport.panic()
+      expect(out.sent.slice(-3).map((s) => s[0])).toEqual([[0xb0, 123, 0], [0x90, NOTE, 100], [0x80, NOTE, 0]])
+    })
+  })
+
   it('reacts to loop setting changes while playing', async () => {
     const song = useSongStore()
     const transport = useTransportStore()

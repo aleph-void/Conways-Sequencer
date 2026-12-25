@@ -34,6 +34,11 @@ export class SongValidationError extends Error {
   }
 }
 
+/** An optional MIDI note: anything that is not a number (missing, null, a cleared field) means "none". */
+function optionalNote(raw: unknown): number | null {
+  return typeof raw === 'number' && Number.isFinite(raw) ? clamp(Math.round(raw), 0, 127) : null
+}
+
 function normalizeSettings(raw: unknown, bars: number): SongSettings {
   const d = defaultSettings()
   if (!isObject(raw)) return d
@@ -42,11 +47,8 @@ function normalizeSettings(raw: unknown, bars: number): SongSettings {
     baseNote: clamp(Math.round(asNumber(raw.baseNote, d.baseNote)), 0, 127 - (MAX_CHANNELS - 1)),
     velocity: clamp(Math.round(asNumber(raw.velocity, d.velocity)), 1, 127),
     playGateNote: clamp(Math.round(asNumber(raw.playGateNote, d.playGateNote)), 0, 127),
-    // Optional: anything that is not a number (missing, null, a cleared field) means "none".
-    measureTriggerNote:
-      typeof raw.measureTriggerNote === 'number' && Number.isFinite(raw.measureTriggerNote)
-        ? clamp(Math.round(raw.measureTriggerNote), 0, 127)
-        : null,
+    measureTriggerNote: optionalNote(raw.measureTriggerNote),
+    globalResetNote: optionalNote(raw.globalResetNote),
     loop: typeof raw.loop === 'boolean' ? raw.loop : d.loop,
     loopRange: normalizeLoopRange(raw.loopRange, bars),
   }

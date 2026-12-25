@@ -46,14 +46,14 @@ describe('normalizeSong', () => {
       velocity: 100,
       playGateNote: 99,
       measureTriggerNote: null,
+      globalResetNote: null,
       loop: true,
       loopRange: null,
     })
   })
 
-  it('keeps an optional measure trigger note, clamped, and reads anything else as none', () => {
-    const load = (measureTriggerNote: unknown) =>
-      normalizeSong({ channels: [], sections: [], settings: { measureTriggerNote } }).settings.measureTriggerNote
+  it.each(['measureTriggerNote', 'globalResetNote'] as const)('keeps an optional %s, clamped, and reads anything else as none', (key) => {
+    const load = (note: unknown) => normalizeSong({ channels: [], sections: [], settings: { [key]: note } }).settings[key]
     expect(load(50)).toBe(50)
     expect(load(50.4)).toBe(50)
     expect(load(500)).toBe(127)

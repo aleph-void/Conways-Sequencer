@@ -9,22 +9,16 @@ import { useSongStore } from '../stores/song'
 const store = useSongStore()
 const settings = computed(() => store.song.settings)
 
-/** Which module output the measure trigger lands on, when it is set and on the panel. */
-const measureOutput = computed(() => {
-  const note = settings.value.measureTriggerNote
-  return note === null ? null : outputForNote(note, settings.value.baseNote)
-})
+/** A note as the help names it, with its module output when it is on the panel: "C7 (96, output 61)". */
+function noteWhere(note: number): string {
+  const output = outputForNote(note, settings.value.baseNote)
+  return `${noteName(note)} (${output === null ? note : `${note}, output ${output + 1}`})`
+}
 
-/** The trigger's note, with its output when it is on the panel: "96, output 61". */
-const measureWhere = computed(() => {
-  const note = settings.value.measureTriggerNote
-  return measureOutput.value === null ? `${note}` : `${note}, output ${measureOutput.value + 1}`
-})
-
-/** The measure trigger is optional: an empty field means none. */
-function setMeasureTrigger(event: Event) {
+/** The measure trigger and global reset are optional: an empty field means none. */
+function optionalNote(event: Event): number | null {
   const text = (event.target as HTMLInputElement).value.trim()
-  store.updateSettings({ measureTriggerNote: text === '' || !Number.isFinite(Number(text)) ? null : Number(text) })
+  return text === '' || !Number.isFinite(Number(text)) ? null : Number(text)
 }
 </script>
 
@@ -85,7 +79,19 @@ function setMeasureTrigger(event: Event) {
           placeholder="none"
           :value="settings.measureTriggerNote ?? ''"
           data-testid="measure-trigger-note"
-          @change="setMeasureTrigger"
+          @change="store.updateSettings({ measureTriggerNote: optionalNote($event) })"
+        />
+      </label>
+      <label title="Optional: a note pulsed once whenever the song stops (not when it pauses). Leave empty for none.">
+        <span>Global reset note</span>
+        <input
+          type="number"
+          min="0"
+          max="127"
+          placeholder="none"
+          :value="settings.globalResetNote ?? ''"
+          data-testid="global-reset-note"
+          @change="store.updateSettings({ globalResetNote: optionalNote($event) })"
         />
       </label>
     </div>
@@ -100,10 +106,16 @@ function setMeasureTrigger(event: Event) {
       ({{ settings.playGateNote }}) is held high; it drops when the song pauses or stops. The module's 64th output is
       note {{ settings.baseNote + MAX_CHANNELS + 1 }}.
       <template v-if="settings.measureTriggerNote !== null">
-        The measure trigger on {{ noteName(settings.measureTriggerNote) }} ({{ measureWhere }}) pulses at the start of
-        every bar, following each section's time signature.
+        The measure trigger on {{ noteWhere(settings.measureTriggerNote) }} pulses at the start of every bar,
+        following each section's time signature.
       </template>
       <template v-else>Set a measure trigger note to pulse an output at the start of every bar.</template>
+      {{ ' ' }}
+      <template v-if="settings.globalResetNote !== null">
+        The global reset on {{ noteWhere(settings.globalResetNote) }} pulses once whenever the song stops, but not when
+        it pauses.
+      </template>
+      <template v-else>Set a global reset note to pulse an output whenever the song stops.</template>
       </p>
     </details>
   </section>

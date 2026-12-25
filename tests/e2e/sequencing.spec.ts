@@ -563,6 +563,19 @@ test.describe('playback', () => {
     expect(flood[64]).toEqual([0xb0, 123, 0])
   })
 
+  test('pulses the global reset note on stop but not on pause', async ({ midiPage: page }) => {
+    await enableMidi(page)
+    await page.getByTestId('global-reset-note').fill('97')
+    await page.getByTestId('global-reset-note').press('Tab')
+    const resets = async () => (await midiLog(page)).filter((m) => m.data[1] === 97).map((m) => m.data)
+    await page.getByTestId('play').click()
+    await page.getByTestId('play').click()
+    await expect(page.getByTestId('play')).toHaveAttribute('aria-pressed', 'false')
+    expect(await resets()).toEqual([])
+    await page.getByTestId('stop').click()
+    expect(await resets()).toEqual([[0x90, 97, 100], [0x80, 97, 0]])
+  })
+
   test('uses the configured MIDI channel, base note and play gate note', async ({ midiPage: page }) => {
     await enableMidi(page)
     await page.getByTestId('midi-channel').fill('5')

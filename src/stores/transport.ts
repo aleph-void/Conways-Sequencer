@@ -1,7 +1,17 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { compileSong, windowEvents } from '../core/compile'
-import { CONTINUE, MIDI_BEATS_PER_QUARTER, START, STOP, isRealTime, noteOff, noteOn, songPositionPointer } from '../core/midi'
+import {
+  CONTINUE,
+  GLOBAL_RESET_PULSE_MS,
+  MIDI_BEATS_PER_QUARTER,
+  START,
+  STOP,
+  isRealTime,
+  noteOff,
+  noteOn,
+  songPositionPointer,
+} from '../core/midi'
 import { Scheduler } from '../core/scheduler'
 import { clamp, type LoopRange } from '../core/song'
 import {
@@ -83,6 +93,17 @@ export const useTransportStore = defineStore('transport', () => {
     gateOff = null
   }
 
+  /**
+   * The global reset: one pulse on the song's `globalResetNote`, if it has one, telling other
+   * gear to go back to its start. `at` is where the stop takes effect, after the gates drop.
+   */
+  function pulseReset(at: number) {
+    const { midiChannel, velocity, globalResetNote } = songStore.song.settings
+    if (globalResetNote === null) return
+    midi.send(noteOn(midiChannel, globalResetNote, velocity), at)
+    midi.send(noteOff(midiChannel, globalResetNote), at + GLOBAL_RESET_PULSE_MS)
+  }
+
   // The scheduler's wake-ups run off a worker, so playback keeps time in a background tab.
   const timers = createWorkerTimers()
 
@@ -93,7 +114,7 @@ export const useTransportStore = defineStore('transport', () => {
     setTimeout: timers.setTimeout,
     clearTimeout: timers.clearTimeout,
     // The scheduler stops by itself when a non-looping song (or loop range) reaches its end.
-    onStop: () => halt(loopStart.value),
+    onStop: () => stop(),
   })
 
   let frame: unknown = null
@@ -303,9 +324,15 @@ export const useTransportStore = defineStore('transport', () => {
     seek(stepStartTime(songStore.timeline, globalStep))
   }
 
-  /** Stop and return the cursor to the start. */
+  /**
+   * Stop and return the cursor to the start, then pulse the global reset. A pause does not
+   * reset, as it resumes mid-song; stopping from the pause does. Already stopped, nothing is sent.
+   */
   function stop() {
+    const wasActive = playing.value || paused.value
+    const at = scheduler.queuedUntil()
     halt(loopStart.value)
+    if (wasActive) pulseReset(at)
   }
 
   /** Play/pause, the Space key behaviour. */
@@ -317,11 +344,15 @@ export const useTransportStore = defineStore('transport', () => {
   /** Stop everything: the song, every output on the module and whatever follows the sync output. */
   function panic() {
     const wasPlaying = playing.value
-    stop()
+    const wasActive = wasPlaying || paused.value
+    const at = scheduler.queuedUntil()
+    halt(loopStart.value)
     // Stopping already told the sync output while playing; stopped, Esc still halts gear that runs on.
     if (!wasPlaying) midi.sendSync([STOP], now())
-    const { midiChannel, baseNote, playGateNote, measureTriggerNote } = songStore.song.settings
-    midi.panic(midiChannel, baseNote, playGateNote, measureTriggerNote)
+    const { midiChannel, baseNote, playGateNote, measureTriggerNote, globalResetNote } = songStore.song.settings
+    midi.panic(midiChannel, baseNote, playGateNote, measureTriggerNote, globalResetNote)
+    // After the flood, whose note-offs would cut the pulse short.
+    if (wasActive) pulseReset(at)
   }
 
   // Live-edit: recompile while playing so grid edits are heard on the next pass.
