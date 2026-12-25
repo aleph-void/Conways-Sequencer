@@ -67,7 +67,8 @@ backend, and songs autosave to local storage.
   on until the swung step after it starts, so gates stay back to back. The x16
   clock is not swung, like a DAW's MIDI clock, so gear following it keeps
   straight time while the gates shuffle around it. Swing is saved with the
-  song.
+  song. A section follows the swing of the one before it until you give it a
+  different value; enter the same value, or clear the field, and it follows again.
 - **Draw gates** by clicking or click-dragging across the grid; Enter/Space
   toggles the focused cell for keyboard users. Ctrl+click (Cmd+click) a cell to
   fill its row back to the nearest gate before it, Alt+click to fill forward to

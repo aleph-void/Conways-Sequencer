@@ -29,6 +29,45 @@ test.describe('sections', () => {
   })
 })
 
+test.describe('inherited swing', () => {
+  test('follows the section before until given a different value', async ({ midiPage: page }) => {
+    await page.getByTestId('add-section').click()
+    const swing = page.getByTestId('section-swing')
+    const inherited = page.getByTestId('section-row-1').getByTestId('swing-inherited')
+    await swing.nth(0).fill('66')
+    await swing.nth(0).press('Tab')
+    await expect(inherited).toContainText('66')
+
+    // The arrow keys count from the inherited value, and back onto it is inheriting again.
+    await swing.nth(1).focus()
+    await page.keyboard.press('ArrowUp')
+    await expect(swing.nth(1)).toHaveValue('67')
+    await expect(inherited).toHaveCount(0)
+    await page.keyboard.press('ArrowDown')
+    await expect(inherited).toContainText('66')
+    await page.keyboard.press('ArrowDown')
+    await expect(swing.nth(1)).toHaveValue('65')
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('Tab')
+    await expect(swing.nth(1)).toHaveValue('')
+
+    // So does the stepper.
+    const box = (await swing.nth(1).boundingBox())!
+    await swing.nth(1).hover()
+    await page.mouse.click(box.x + box.width - 10, box.y + box.height / 2 - 4)
+    await expect(swing.nth(1)).toHaveValue('67')
+
+    // Clicking in and typing replaces the inherited value.
+    await swing.nth(1).fill('')
+    await swing.nth(1).press('Tab')
+    await expect(inherited).toContainText('66')
+    await swing.nth(1).click({ position: { x: 10, y: 10 } })
+    await page.keyboard.type('70')
+    await page.keyboard.press('Tab')
+    await expect(swing.nth(1)).toHaveValue('70')
+  })
+})
+
 test.describe('drawing gates', () => {
   test('undoes a gate drawn right after editing a field', async ({ midiPage: page }) => {
     const cell = page.getByTestId('cell-0-0-1')
